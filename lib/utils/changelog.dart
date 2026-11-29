@@ -9,7 +9,7 @@ import 'constants.dart';
 /// each release, and a matching [ChangelogRelease] added to [kChangelog]
 /// (newest first). The sheet auto-shows once per upgrade: never on first
 /// install, never on downgrade (mirrors Minus's `decideChangelog` pattern).
-const String kAppBuild = '1.0.6+11';
+const String kAppBuild = '1.0.7+12';
 
 class ChangelogRelease {
   const ChangelogRelease({required this.build, required this.notes});
