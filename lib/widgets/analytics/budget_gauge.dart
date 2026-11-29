@@ -112,7 +112,7 @@ class _BudgetGaugeState extends ConsumerState<BudgetGauge>
                 children: [
                   SizedBox(
                     width: 220,
-                    height: 160,
+                    height: 180,
                     child: CustomPaint(
                       painter: _GaugeArcPainter(
                         progress: clampedUsage * _animation.value,
@@ -271,10 +271,19 @@ class _GaugeArcPainter extends CustomPainter {
   final Color trackColor;
   final double warningThreshold;
 
+  static const double _strokeWidth = 12;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height - 10);
-    final radius = min(size.width / 2, size.height) - 12;
+    // Fit the whole 270° arc, stroke included, inside the box: it spans
+    // from radius above the centre to radius·sin(45°) below it, so nothing
+    // spills onto the amount line underneath.
+    const halfStroke = _strokeWidth / 2;
+    final radius = min(
+      size.width / 2 - halfStroke,
+      (size.height - _strokeWidth) / (1 + sin(pi / 4)),
+    );
+    final center = Offset(size.width / 2, halfStroke + radius);
 
     const sweepAngle = pi * 1.5; // 270 degrees
     const startAngle = pi * 0.75; // start from lower-left
@@ -283,7 +292,7 @@ class _GaugeArcPainter extends CustomPainter {
     final trackPaint = Paint()
       ..color = trackColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 12
+      ..strokeWidth = _strokeWidth
       ..strokeCap = StrokeCap.round;
 
     canvas.drawArc(
@@ -299,7 +308,7 @@ class _GaugeArcPainter extends CustomPainter {
       final progressPaint = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 12
+        ..strokeWidth = _strokeWidth
         ..strokeCap = StrokeCap.round;
 
       canvas.drawArc(
