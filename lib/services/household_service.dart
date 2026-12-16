@@ -24,10 +24,26 @@ class HouseholdService {
   /// How the signed-in user is shown to the rest of the household.
   String _myName() {
     final user = FirebaseAuth.instance.currentUser;
-    final name = user?.displayName?.trim() ?? '';
-    if (name.isNotEmpty) return name;
-    final email = user?.email ?? '';
-    return email.contains('@') ? email.split('@').first : 'Member';
+    return memberNameFor(name: user?.displayName, email: user?.email);
+  }
+
+  /// The last name [updateMemberName] tried to write. A rejected write
+  /// rolls the household snapshot back, which would otherwise trigger the
+  /// same write again, endlessly.
+  String? _lastMemberNameWrite;
+
+  /// Set [uid]'s own name in the household's member list.
+  Future<void> updateMemberName(
+    String uid,
+    String householdId,
+    String name,
+  ) async {
+    final key = '$householdId/$uid/$name';
+    if (_lastMemberNameWrite == key) return;
+    _lastMemberNameWrite = key;
+    await _timed(_firestore.collection('households').doc(householdId).update({
+      'memberNames.$uid': name,
+    }),);
   }
 
   /// Households are an online feature (invite codes, partner membership).

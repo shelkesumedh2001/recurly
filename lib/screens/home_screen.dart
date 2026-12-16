@@ -52,14 +52,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void initState() {
     super.initState();
     // Subscribe to lifecycle providers for their side effects (sync init,
-    // household sync init, stale-household cleanup). Empty listener is
+    // household sync init, stale-household cleanup, member name). Empty listener is
     // intentional — these are Provider<void>; we hold the subscription so
     // they stay alive for the screen's lifetime and re-run when their own
     // dependencies (auth user, profile, household stream) change.
     ref
       ..listenManual(syncInitProvider, (_, __) {})
       ..listenManual(householdSyncProvider, (_, __) {})
-      ..listenManual(householdCleanupProvider, (_, __) {});
+      ..listenManual(householdCleanupProvider, (_, __) {})
+      ..listenManual(memberNameSyncProvider, (_, __) {});
     // Show "what's new" sheet once after a version upgrade, then — only
     // once it's closed — consider asking for a review. Sequenced rather
     // than fired together so the two never stack on each other.

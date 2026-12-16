@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/auth_providers.dart';
 import '../services/auth_service.dart';
 import '../utils/adaptive.dart';
+import '../widgets/app_toast.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -53,13 +54,28 @@ class ProfileScreen extends ConsumerWidget {
                 const SizedBox(height: 16),
 
                 // Name
-                Center(
-                  child: Text(
-                    profile.displayName,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Balances the edit button so the name stays centred.
+                    const SizedBox(width: 48),
+                    Flexible(
+                      child: Text(
+                        profile.displayName.trim().isEmpty
+                            ? 'Add your name'
+                            : profile.displayName,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                  ),
+                    IconButton(
+                      tooltip: 'Edit name',
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      onPressed: () => _editName(context, profile.displayName),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
 
@@ -136,6 +152,52 @@ class ProfileScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _editName(BuildContext context, String current) async {
+    final controller = TextEditingController(text: current);
+    final entered = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Your name'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 50,
+          textCapitalization: TextCapitalization.words,
+          decoration: InputDecoration(
+            labelText: 'Name',
+            helperText: 'Shown to people in your household',
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          onSubmitted: (v) => Navigator.pop(dialogContext, v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    final name = entered?.trim() ?? '';
+    if (name.isEmpty || name == current) return;
+    try {
+      await AuthService().updateDisplayName(name);
+      showAppToast('Name updated');
+    } catch (e) {
+      debugPrint('Name change failed: $e');
+      showAppToast(
+        "Couldn't change your name. Check your connection and try again.",
+      );
+    }
   }
 
   Future<void> _handleSignOut(BuildContext context, WidgetRef ref) async {

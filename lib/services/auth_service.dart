@@ -310,6 +310,19 @@ class AuthService {
         .set(profile.toJson(), SetOptions(merge: true));
   }
 
+  /// Change the signed-in user's name. Needs a connection; the household
+  /// picks the new name up from the profile.
+  Future<void> updateDisplayName(String name) async {
+    final user = _auth.currentUser;
+    if (user == null) throw StateError('Not signed in');
+    const limit = Duration(seconds: 10);
+    await user.updateDisplayName(name).timeout(limit);
+    await _firestore.collection('users').doc(user.uid).update({
+      'displayName': name,
+      'updatedAt': DateTime.now().toIso8601String(),
+    }).timeout(limit);
+  }
+
   /// Names given at sign-up (or by Apple on first sign-in) whose profile
   /// write hasn't landed yet, so a later [ensureProfile] can still use them.
   final Map<String, String> _pendingDisplayNames = {};
