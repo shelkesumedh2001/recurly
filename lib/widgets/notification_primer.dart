@@ -9,7 +9,7 @@ import '../theme/app_tokens.dart';
 import 'common/app_bottom_sheet.dart';
 
 /// Offers renewal reminders once, right after the user's first subscription
-/// is saved — and only if they say yes do we fire the Android 13+ system
+/// is saved (or a backup is restored) — and only if they say yes do we fire the Android 13+ system
 /// permission dialog.
 ///
 /// Why this exists: the request used to run inside `main()` before
@@ -83,6 +83,14 @@ Future<void> maybeShowNotificationPrimer(
     // flow. Settings > Notifications remains the recovery path.
     debugPrint('Notification primer: permission request failed: $e');
   }
+}
+
+/// The sub in [subs] that bills next, to ask about after a restore.
+Subscription? soonestRenewal(List<Subscription> subs) {
+  if (subs.isEmpty) return null;
+  return subs.reduce(
+    (a, b) => b.nextBillDate.isBefore(a.nextBillDate) ? b : a,
+  );
 }
 
 /// What to do about the primer right now.

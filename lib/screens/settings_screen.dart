@@ -31,6 +31,7 @@ import '../widgets/app_toast.dart';
 import '../widgets/common/app_dialogs.dart';
 import '../widgets/common/section_header.dart';
 import '../widgets/common/settings_tile.dart';
+import '../widgets/notification_primer.dart';
 import 'auth_screen.dart';
 import 'budget_settings_screen.dart';
 import 'category_management_screen.dart';
@@ -251,6 +252,14 @@ class SettingsScreen extends ConsumerWidget {
       unawaited(SyncService().forceSync(user.uid));
     }
 
+    // On a new phone nothing has asked for notification permission yet, and
+    // without it the reminders scheduled above would never show.
+    final next = soonestRenewal(DatabaseService().getActiveSubscriptions());
+    if (next != null && context.mounted) {
+      await maybeShowNotificationPrimer(context, ref, next);
+    }
+
+    // Last, so the message doesn't cover the prompt's buttons.
     showAppToast(result.summary);
   }
 

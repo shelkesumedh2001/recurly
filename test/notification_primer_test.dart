@@ -36,6 +36,14 @@ void main() {
         createdAt: DateTime(2026, 1, 22),
       );
 
+  test('soonestRenewal picks the sub that bills next', () {
+    withClock(Clock.fixed(DateTime(2026, 7, 16)), () {
+      final later = fixture().copyWith(id: 'b', firstBillDate: DateTime(2026, 1, 30));
+      expect(soonestRenewal([later, fixture()])!.id, 'netflix');
+      expect(soonestRenewal([]), isNull);
+    });
+  });
+
   group('primerDecision', () {
     test('offers on a fresh install when permission is not yet granted', () {
       expect(
