@@ -84,7 +84,8 @@ class HomeWidgetService {
       String nextRenewalPriceFormatted = '';
       if (nextRenewal != null) {
         final convertedPrice = currencyService.convert(
-          amount: nextRenewal.price,
+          // What that bill charges: the post-trial price for a trial.
+          amount: nextRenewal.chargePerRenewal,
           from: nextRenewal.currency,
           to: displayCurrency,
           rates: currencyService.getCachedRates(),
