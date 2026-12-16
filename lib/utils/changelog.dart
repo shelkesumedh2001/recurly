@@ -25,6 +25,7 @@ const List<ChangelogRelease> kChangelog = [
       'New: choose what each subscription is paid with: one of your cards, UPI, PayPal, bank transfer and more. Reminders mention it too',
       'Change your name from your profile, and your household sees the new one',
       'Fixed: messages no longer hide behind the keyboard',
+      'Fixed: the sync icon no longer says Synced while offline changes are still waiting to upload',
       'Fixed: saving a category without an icon now tells you what is missing',
       'Fixed: the split screen no longer shows you a negative share',
     ],
