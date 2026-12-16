@@ -141,8 +141,11 @@ class _AppToastState extends State<_AppToast>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final mediaQuery = MediaQuery.of(context);
-    // Sit above the bottom-nav (NavigationBar height ~70 + safe area).
-    final bottom = mediaQuery.padding.bottom + 88;
+    // Sit above the keyboard when it's open, otherwise above the
+    // bottom-nav (NavigationBar height ~70 + safe area).
+    final keyboard = mediaQuery.viewInsets.bottom;
+    final bottom =
+        keyboard > 0 ? keyboard + 16 : mediaQuery.padding.bottom + 88;
 
     return Positioned(
       left: 16,

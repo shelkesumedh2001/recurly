@@ -22,6 +22,25 @@ void main() {
     });
   });
 
+  group("the owner's remainder", () {
+    test('is what the members leave over', () {
+      expect(ownerPercent({'b': 30, 'c': 20}), 50);
+    });
+    test('stops at zero when shares pass 100%', () {
+      expect(ownerPercent({'b': 60, 'c': 50}), 0);
+      expect(
+        ownerShareAmount(20, [
+          {'sharePercent': 60},
+          {'sharePercent': 50},
+        ]),
+        0,
+      );
+    });
+    test('a half-typed share counts as zero', () {
+      expect(ownerPercent({'b': double.nan, 'c': 40}), 60);
+    });
+  });
+
   group('planSplitChange', () {
     test('a new split proposes to everyone', () {
       final p = planSplitChange(null, {'b': 25, 'c': 25});

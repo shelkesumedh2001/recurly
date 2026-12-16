@@ -24,8 +24,12 @@ import '../theme/app_tokens.dart';
 import '../utils/billing_cycle.dart';
 import '../utils/card_dates.dart';
 import '../utils/constants.dart';
+import '../utils/payment_methods.dart';
 import 'app_toast.dart';
 import 'category/category_icon.dart';
+
+/// A choice in the "Paid with" field.
+typedef _PaidWith = ({String? cardId, String? method});
 
 class AddSubscriptionSheet extends ConsumerStatefulWidget { // Null for add, populated for edit
 
@@ -43,6 +47,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _priceController = TextEditingController();
+  final _notesController = TextEditingController();
 
   BillingCycle _selectedBillingCycle = BillingCycle.monthly;
   /// Built-in or custom. Saved as [Subscription.category] (the
@@ -77,7 +82,9 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   bool _showTemplates = true;
   String? _logoUrl;
   String? _templateColor;
-  String? _selectedCardId;
+
+  /// A tracked card or a general method, never both; both null = not set.
+  _PaidWith _paidWith = (cardId: null, method: null);
 
   // Custom billing cycle (only used when _selectedBillingCycle == custom)
   final _customDaysController = TextEditingController(text: '30');
@@ -124,7 +131,11 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
       _selectedCurrency = sub.currency;
       _logoUrl = sub.logoUrl;
       _templateColor = sub.color;
-      _selectedCardId = sub.cardId;
+      _paidWith = (
+        cardId: sub.cardId,
+        method: sub.cardId == null ? sub.paymentMethod : null,
+      );
+      _notesController.text = sub.notes ?? '';
       _householdVisible = sub.householdVisible;
       _showTemplates = false; // Don't show templates when editing
       // Trial fields
@@ -144,6 +155,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   void dispose() {
     _nameController.dispose();
     _priceController.dispose();
+    _notesController.dispose();
     _priceAfterTrialController.dispose();
     _customDaysController.dispose();
     _trialDurationController.dispose();
@@ -431,34 +443,8 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                 ),
                 const SizedBox(height: AppConstants.spacing16),
 
-                // Payment card (only shown when the user tracks cards)
-                if (ref.watch(creditCardsProvider).isNotEmpty) ...[
-                  DropdownButtonFormField<String?>(
-                    initialValue: _selectedCardId,
-                    decoration: const InputDecoration(
-                      labelText: 'Payment card',
-                      prefixIcon: Icon(Icons.credit_card_outlined),
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('None'),
-                      ),
-                      ...ref.watch(creditCardsProvider).map(
-                            (card) => DropdownMenuItem<String?>(
-                              value: card.id,
-                              child: Text(card.name),
-                            ),
-                          ),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _selectedCardId = value;
-                      });
-                    },
-                  ),
-                  const SizedBox(height: AppConstants.spacing16),
-                ],
+                _buildPaidWithField(),
+                const SizedBox(height: AppConstants.spacing16),
 
                 // Next bill date. Hidden for free trials: billing there
                 // starts when the trial ends, so the trial section below
@@ -471,6 +457,27 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
                 // Free Trial Section
                 _buildTrialSection(context, theme),
+                const SizedBox(height: AppConstants.spacing16),
+
+                // Notes
+                TextFormField(
+                  controller: _notesController,
+                  decoration: InputDecoration(
+                    labelText: 'Notes (optional)',
+                    hintText: 'e.g., plan, account email, how to cancel',
+                    prefixIcon: const Icon(Icons.notes_outlined),
+                    // The note is part of the shared subscription.
+                    helperText: ref.watch(isInHouseholdProvider) &&
+                            (_isSplit || _householdVisible)
+                        ? 'Your household can see this note'
+                        : null,
+                  ),
+                  textCapitalization: TextCapitalization.sentences,
+                  keyboardType: TextInputType.multiline,
+                  minLines: 1,
+                  maxLines: 4,
+                  maxLength: 500,
+                ),
                 const SizedBox(height: AppConstants.spacing16),
 
                 if (ref.watch(isInHouseholdProvider)) ...[
@@ -517,6 +524,70 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           ),
         ),
       ),
+    );
+  }
+
+  /// What the sub is paid with: the user's tracked cards first, then
+  /// general methods.
+  Widget _buildPaidWithField() {
+    final cards = ref.watch(creditCardsProvider);
+    final cardId = _paidWith.cardId;
+    final method = _paidWith.method;
+
+    DropdownMenuItem<_PaidWith> item(
+      _PaidWith value,
+      String label,
+      IconData icon,
+    ) =>
+        DropdownMenuItem(
+          value: value,
+          child: Row(
+            children: [
+              Icon(icon, size: 18),
+              const SizedBox(width: 8),
+              Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+        );
+
+    return DropdownButtonFormField<_PaidWith>(
+      initialValue: _paidWith,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Paid with',
+        prefixIcon: Icon(Icons.wallet_outlined),
+      ),
+      items: [
+        const DropdownMenuItem(
+          value: (cardId: null, method: null),
+          child: Text('Not set'),
+        ),
+        for (final card in cards)
+          item(
+            (cardId: card.id, method: null),
+            card.name,
+            Icons.credit_card,
+          ),
+        // Cards aren't synced: keep a link made on another device.
+        if (cardId != null && !cards.any((c) => c.id == cardId))
+          item(
+            (cardId: cardId, method: null),
+            'Card on another device',
+            Icons.credit_card_off_outlined,
+          ),
+        for (final m in kPaymentMethods)
+          item((cardId: null, method: m.id), m.label, m.icon),
+        // A method added by a newer version of the app.
+        if (method != null && !kPaymentMethods.any((m) => m.id == method))
+          item(
+            (cardId: null, method: method),
+            paymentMethodLabel(method),
+            Icons.more_horiz,
+          ),
+      ],
+      onChanged: (value) {
+        if (value != null) setState(() => _paidWith = value);
+      },
     );
   }
 
@@ -791,6 +862,9 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
         );
       }
 
+      final notesText = _notesController.text.trim();
+      final notes = notesText.isEmpty ? null : notesText;
+
       late final Subscription subscription;
       if (_isEditMode) {
         final existing = widget.subscription!;
@@ -825,8 +899,12 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           priceHistory: updatedPriceHistory,
           customDays: customDays,
           clearCustomDays: _selectedBillingCycle != BillingCycle.custom,
-          cardId: _selectedCardId,
-          clearCardId: _selectedCardId == null,
+          cardId: _paidWith.cardId,
+          clearCardId: _paidWith.cardId == null,
+          paymentMethod: _paidWith.method,
+          clearPaymentMethod: _paidWith.method == null,
+          notes: notes,
+          clearNotes: notes == null,
           householdVisible: _isSplit || _householdVisible,
           customCategoryId:
               _selectedCategory.isCustom ? _selectedCategory.id : null,
@@ -851,7 +929,9 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           trialEndDate: _isFreeTrial ? _trialEndDate : null,
           priceAfterTrial: priceAfterTrial,
           customDays: customDays,
-          cardId: _selectedCardId,
+          cardId: _paidWith.cardId,
+          paymentMethod: _paidWith.method,
+          notes: notes,
           customCategoryId:
               _selectedCategory.isCustom ? _selectedCategory.id : null,
           householdVisible: _householdVisible,

@@ -12,6 +12,7 @@ import '../models/subscription.dart';
 import '../utils/billing_cycle.dart';
 import '../utils/card_dates.dart';
 import '../utils/constants.dart';
+import '../utils/payment_methods.dart';
 import 'credit_card_service.dart';
 
 /// Service for managing local notifications
@@ -161,9 +162,9 @@ class NotificationService {
     int occurrence,
   ) async {
     final notificationTime = preferences.notificationTime;
-    // "· Paid with <card>" when the sub is assigned to a tracked card, so
+    // "· Paid with <card or method>" when the sub says how it's paid, so
     // the reminder says which card is about to be charged.
-    final cardSuffix = _cardSuffix(subscription);
+    final paidWithSuffix = _paidWithSuffix(subscription);
     // What this bill charges: for a trial every bill from trial end is at
     // the post-trial price, never the trial price.
     final amount = subscription.formatAmount(subscription.chargePerRenewal);
@@ -183,15 +184,15 @@ class NotificationService {
       final (title, body) = switch (daysBefore) {
         0 => (
             '${subscription.name} renews today',
-            'Your $amount subscription is renewing today$cardSuffix',
+            'Your $amount subscription is renewing today$paidWithSuffix',
           ),
         1 => (
             '${subscription.name} renews tomorrow',
-            'Your $amount subscription will renew on $billText$cardSuffix',
+            'Your $amount subscription will renew on $billText$paidWithSuffix',
           ),
         _ => (
             '${subscription.name} renews in $daysBefore days',
-            'Your $amount subscription will renew on $billText$cardSuffix',
+            'Your $amount subscription will renew on $billText$paidWithSuffix',
           ),
       };
       await _scheduleNotification(
@@ -447,12 +448,15 @@ class NotificationService {
     return key.hashCode;
   }
 
-  /// " · Paid with <card>" suffix for renewal reminders, empty when the
-  /// sub has no (locally known) card assigned.
-  String _cardSuffix(Subscription subscription) {
-    if (subscription.cardId == null) return '';
-    final card = CreditCardService().getCardById(subscription.cardId);
-    return card == null ? '' : ' · Paid with ${card.name}';
+  /// " · Paid with <card or method>" suffix for renewal reminders, empty
+  /// when neither is known.
+  String _paidWithSuffix(Subscription subscription) {
+    if (subscription.paymentMethod == 'other') return '';
+    final label = paidWithLabel(
+      subscription,
+      card: CreditCardService().getCardById(subscription.cardId),
+    );
+    return label == null ? '' : ' · Paid with $label';
   }
 
   /// Combine date and time for scheduling

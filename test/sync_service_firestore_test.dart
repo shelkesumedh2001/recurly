@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:recurly/models/enums.dart';
 import 'package:recurly/models/subscription.dart';
+import 'package:recurly/models/sync_status.dart';
 import 'package:recurly/services/database_service.dart';
 import 'package:recurly/services/sync_queue.dart';
 import 'package:recurly/services/sync_service.dart';
@@ -217,6 +218,40 @@ void main() {
           reason: 'merge must not re-download the doc the queue deletes',);
       final doc = await remoteSubs().doc('zombie').get();
       expect(doc.exists, isFalse);
+    });
+  });
+
+  group('status after a full sync', () {
+    test('synced once nothing is waiting to upload', () async {
+      await subsBox.put('p1', sub('p1'));
+      await SyncQueue().enqueuePush(uid, 'p1');
+
+      await SyncService().forceSync(uid);
+
+      expect(SyncQueue().isEmpty, isTrue);
+      expect(SyncService().syncStatus.value, SyncStatus.synced);
+    });
+
+    test('not synced while a change could not be uploaded', () async {
+      // Reads work, writes fail: the same as answering from the cache.
+      SyncService.debugFirestoreOverride = FakeFirebaseFirestore(
+        securityRules: '''
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}''',
+      );
+      await subsBox.put('p1', sub('p1'));
+      await SyncQueue().enqueuePush(uid, 'p1');
+
+      await SyncService().forceSync(uid);
+
+      expect(SyncQueue().opsForUser(uid), hasLength(1));
+      expect(SyncService().syncStatus.value, isNot(SyncStatus.synced));
     });
   });
 }

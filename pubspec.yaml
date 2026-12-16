@@ -1,7 +1,7 @@
 name: recurly
 description: A beautiful subscription tracking app with Material You design
 publish_to: 'none'
-version: 1.0.6+11
+version: 1.0.8+13
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -64,6 +64,7 @@ dependencies:
   flutter_displaymode: ^0.7.0
   file_picker: ^11.0.2
   in_app_review: ^2.0.12
+  firebase_analytics: ^11.6.0
 
 dev_dependencies:
   flutter_test:

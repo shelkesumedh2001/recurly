@@ -1,3 +1,12 @@
+/// How a member is shown to their household: their name, else the part of
+/// their email before the @.
+String memberNameFor({String? name, String? email}) {
+  final trimmed = name?.trim() ?? '';
+  if (trimmed.isNotEmpty) return trimmed;
+  final address = email ?? '';
+  return address.contains('@') ? address.split('@').first : 'Member';
+}
+
 /// Household model for Firestore
 class Household {
   Household({

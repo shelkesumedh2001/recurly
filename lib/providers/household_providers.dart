@@ -71,6 +71,26 @@ final isHouseholdCreatorProvider = Provider<bool>((ref) {
   return household.createdBy == user.uid;
 });
 
+/// Keeps the user's name in the household's member list in line with their
+/// profile. Names are written when someone creates or joins a household, so
+/// one set or changed later has to be passed on.
+final memberNameSyncProvider = Provider<void>((ref) {
+  final uid = ref.watch(currentFirebaseUserProvider)?.uid;
+  final profile = ref.watch(currentUserProfileProvider).value;
+  final household = ref.watch(currentHouseholdProvider).value;
+  if (uid == null || profile == null || household == null) return;
+  if (profile.uid != uid || profile.householdId != household.id) return;
+  if (!household.members.contains(uid)) return;
+
+  final name = memberNameFor(name: profile.displayName, email: profile.email);
+  if (household.memberNames[uid] == name) return;
+
+  ref
+      .read(householdServiceProvider)
+      .updateMemberName(uid, household.id, name)
+      .catchError((Object e) => debugPrint('Member name update failed: $e'));
+});
+
 /// Self-cleanup: if profile still has householdId but the household doc is gone,
 /// clean up stale householdId, split data, and local references.
 final householdCleanupProvider = Provider<void>((ref) {

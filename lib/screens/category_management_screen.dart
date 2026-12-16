@@ -289,6 +289,7 @@ class CategoryManagementScreen extends ConsumerWidget {
     final nameController = TextEditingController(text: initialName);
     String selectedIcon = initialIcon ?? '';
     bool isEmoji = initialIsEmoji;
+    bool iconMissing = false;
     final String? colorHex = initialColorHex;
 
     showModalBottomSheet(
@@ -331,6 +332,7 @@ class CategoryManagementScreen extends ConsumerWidget {
                                 setState(() {
                                   selectedIcon = icon;
                                   isEmoji = emoji;
+                                  iconMissing = false;
                                 });
                               },
                             ),
@@ -345,7 +347,10 @@ class CategoryManagementScreen extends ConsumerWidget {
                                 : theme.colorScheme.surfaceContainer,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                              color: theme.colorScheme.outline.withValues(alpha: 0.3),
+                              color: iconMissing
+                                  ? theme.colorScheme.error
+                                  : theme.colorScheme.outline
+                                      .withValues(alpha: 0.3),
                             ),
                           ),
                           child: selectedIcon.isEmpty
@@ -380,10 +385,16 @@ class CategoryManagementScreen extends ConsumerWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              selectedIcon.isEmpty
-                                  ? 'Tap to choose an icon'
-                                  : 'Tap to change',
-                              style: theme.textTheme.bodySmall,
+                              iconMissing
+                                  ? 'Choose an icon to save this category'
+                                  : selectedIcon.isEmpty
+                                      ? 'Tap to choose an icon'
+                                      : 'Tap to change',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: iconMissing
+                                    ? theme.colorScheme.error
+                                    : null,
+                              ),
                             ),
                           ],
                         ),
@@ -426,8 +437,7 @@ class CategoryManagementScreen extends ConsumerWidget {
                               return;
                             }
                             if (selectedIcon.isEmpty) {
-                              // Toast: a SnackBar would sit behind this sheet.
-                              showAppToast('Please select an icon');
+                              setState(() => iconMissing = true);
                               return;
                             }
 

@@ -37,6 +37,7 @@ class Subscription extends HiveObject { // For recently deleted feature
     this.cardId,
     this.customCategoryId,
     this.archivedAt,
+    this.paymentMethod,
   });
 
   /// Create from JSON (Firebase)
@@ -86,6 +87,7 @@ class Subscription extends HiveObject { // For recently deleted feature
       archivedAt: json['archivedAt'] != null
           ? DateTime.tryParse(json['archivedAt'] as String)
           : null,
+      paymentMethod: json['paymentMethod'] as String?,
     );
   }
   @HiveField(0)
@@ -178,6 +180,11 @@ class Subscription extends HiveObject { // For recently deleted feature
   /// archived sub's bills up to this day.
   @HiveField(25)
   DateTime? archivedAt;
+
+  /// How this sub is paid when it isn't on a tracked card: the id of a
+  /// PaymentMethod (e.g. 'upi'). Null when not set or when [cardId] is.
+  @HiveField(26)
+  String? paymentMethod;
 
   /// Whether this subscription has any recorded price changes
   bool get hasPriceHistory => priceHistory != null && priceHistory!.isNotEmpty;
@@ -389,6 +396,7 @@ class Subscription extends HiveObject { // For recently deleted feature
       'cardId': cardId,
       'customCategoryId': customCategoryId,
       'archivedAt': archivedAt?.toIso8601String(),
+      'paymentMethod': paymentMethod,
     };
   }
 
@@ -404,6 +412,7 @@ class Subscription extends HiveObject { // For recently deleted feature
     String? logoUrl,
     String? color,
     String? notes,
+    bool clearNotes = false,
     bool? isArchived,
     DateTime? createdAt,
     List<String>? sharedWith,
@@ -429,6 +438,8 @@ class Subscription extends HiveObject { // For recently deleted feature
     bool clearCustomCategoryId = false,
     DateTime? archivedAt,
     bool clearArchivedAt = false,
+    String? paymentMethod,
+    bool clearPaymentMethod = false,
   }) {
     return Subscription(
       id: id ?? this.id,
@@ -440,7 +451,7 @@ class Subscription extends HiveObject { // For recently deleted feature
       category: category ?? this.category,
       logoUrl: logoUrl ?? this.logoUrl,
       color: color ?? this.color,
-      notes: notes ?? this.notes,
+      notes: clearNotes ? null : (notes ?? this.notes),
       isArchived: isArchived ?? this.isArchived,
       createdAt: createdAt ?? this.createdAt,
       sharedWith: sharedWith ?? this.sharedWith,
@@ -461,6 +472,8 @@ class Subscription extends HiveObject { // For recently deleted feature
           ? null
           : (customCategoryId ?? this.customCategoryId),
       archivedAt: clearArchivedAt ? null : (archivedAt ?? this.archivedAt),
+      paymentMethod:
+          clearPaymentMethod ? null : (paymentMethod ?? this.paymentMethod),
     );
   }
 

@@ -74,6 +74,10 @@ void main() {
     expect(result.categories, 1);
     expect(result.cards, 1);
     expect(result.budgetRestored, isTrue);
+    expect(
+      result.summary,
+      'Restored 2 subscriptions, 1 category, 1 card, budget',
+    );
     expect(result.skipped, 0);
 
     final subs = DatabaseService().getAllSubscriptions();

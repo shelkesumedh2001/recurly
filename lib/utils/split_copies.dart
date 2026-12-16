@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:clock/clock.dart';
 
 import '../models/subscription.dart';
@@ -57,7 +59,8 @@ double ownerShareAmount(double price, List<Map<String, dynamic>>? splitWith) {
     final pct = e['sharePercent'];
     if (pct is num) members += roundCents(price * pct / 100);
   }
-  return roundCents(roundCents(price) - members);
+  // Never below zero: shares that round up can pass the price by a cent.
+  return math.max(0, roundCents(roundCents(price) - members));
 }
 
 /// Who pays what across the household, per month: every household sub
@@ -98,7 +101,7 @@ double ownerShareAmount(double price, List<Map<String, dynamic>>? splitWith) {
 ///
 /// The copy carries no `splitWith`: it's already priced at my share, and a
 /// copied `splitWith` made every share calculation apply the split a
-/// second time. Card links are the owner's, local-only.
+/// second time. The owner's card and payment method stay with the owner.
 /// The custom category id is kept: household members can read the owner's
 /// categories (1.0.6) and fall back to [Subscription.category] otherwise.
 Subscription? partnerCopyFor(

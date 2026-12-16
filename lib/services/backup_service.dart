@@ -48,8 +48,9 @@ class BackupRestoreResult {
   String get summary {
     final parts = <String>[
       '$subscriptions subscription${subscriptions == 1 ? '' : 's'}',
-      if (categories > 0) '$categories categories',
-      if (cards > 0) '$cards cards',
+      if (categories > 0)
+        '$categories categor${categories == 1 ? 'y' : 'ies'}',
+      if (cards > 0) '$cards card${cards == 1 ? '' : 's'}',
       if (budgetRestored) 'budget',
     ];
     final notes = [

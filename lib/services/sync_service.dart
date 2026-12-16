@@ -115,7 +115,7 @@ class SyncService {
       // Backfill householdVisible on existing docs
       await _backfillHouseholdVisible(uid);
 
-      syncStatus.value = SyncStatus.synced;
+      _finishSync(uid);
     } catch (e) {
       debugPrint('Sync initialization error: $e');
       syncStatus.value = SyncStatus.error;
@@ -452,6 +452,18 @@ class SyncService {
     }
   }
 
+  /// Status at the end of a full sync: synced, unless changes are still
+  /// waiting to upload. Offline, Firestore answers the reads from its cache,
+  /// so getting this far doesn't mean the server was reached.
+  void _finishSync(String uid) {
+    if (SyncQueue().opsForUser(uid).isEmpty) {
+      syncStatus.value = SyncStatus.synced;
+    } else if (syncStatus.value == SyncStatus.syncing) {
+      syncStatus.value = SyncStatus.offline;
+    }
+    // Otherwise the failed upload has already set offline or error.
+  }
+
   /// Determine if error is a connectivity issue and update status accordingly
   void _handleSyncError(Object e) {
     final errorStr = e.toString().toLowerCase();
@@ -746,7 +758,7 @@ class SyncService {
     try {
       await drainPendingOps(uid);
       await _mergeRemoteData(uid);
-      syncStatus.value = SyncStatus.synced;
+      _finishSync(uid);
     } catch (e) {
       debugPrint('Force sync error: $e');
       syncStatus.value = SyncStatus.error;

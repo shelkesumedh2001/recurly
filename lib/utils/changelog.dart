@@ -9,7 +9,7 @@ import 'constants.dart';
 /// each release, and a matching [ChangelogRelease] added to [kChangelog]
 /// (newest first). The sheet auto-shows once per upgrade: never on first
 /// install, never on downgrade (mirrors Minus's `decideChangelog` pattern).
-const String kAppBuild = '1.0.6+11';
+const String kAppBuild = '1.0.8+13';
 
 class ChangelogRelease {
   const ChangelogRelease({required this.build, required this.notes});
@@ -18,6 +18,20 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelog = [
+  ChangelogRelease(
+    build: '1.0.8+13',
+    notes: [
+      'New: add notes to a subscription, such as the plan, the account email or how to cancel',
+      'New: choose what each subscription is paid with: one of your cards, UPI, PayPal, bank transfer and more. Reminders mention it too',
+      'Change your name from your profile, and your household sees the new one',
+      'Fixed: messages no longer hide behind the keyboard',
+      'Fixed: the sync icon no longer says Synced while offline changes are still waiting to upload',
+      'Fixed: saving a category without an icon now tells you what is missing',
+      'Fixed: restoring a backup on a new phone now offers to turn on reminders',
+      'Fixed: the home-screen widget now shows the real price of the next bill after a free trial',
+      'Fixed: the split screen no longer shows you a negative share',
+    ],
+  ),
   ChangelogRelease(
     build: '1.0.6+11',
     notes: [

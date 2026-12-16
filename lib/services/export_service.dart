@@ -13,6 +13,8 @@ import '../models/enums.dart';
 import '../models/exchange_rate.dart';
 import '../models/subscription.dart';
 import '../utils/money.dart';
+import '../utils/payment_methods.dart';
+import 'credit_card_service.dart';
 import 'currency_service.dart';
 
 /// Service for exporting subscription data to various formats
@@ -294,6 +296,7 @@ class ExportService {
       // added via the next-bill form — "first known" is the accurate common
       // label, "First Bill Date" was not.
       'First Known Bill',
+      'Paid With',
       'Notes',
       'Price History',
     ]);
@@ -330,6 +333,11 @@ class ExportService {
         DateFormat('yyyy-MM-dd').format(sub.nextBillDate),
         sub.daysUntilRenewal,
         DateFormat('yyyy-MM-dd').format(sub.firstBillDate),
+        paidWithLabel(
+              sub,
+              card: CreditCardService().getCardById(sub.cardId),
+            ) ??
+            '',
         sub.notes ?? '',
         priceHistoryStr,
       ]);

@@ -36,6 +36,9 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
+        <meta-data android:name="google_analytics_automatic_screen_reporting_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
+
         <!-- Notification Receivers for Phase 3 -->
         <receiver android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
                   android:exported="false"/>
