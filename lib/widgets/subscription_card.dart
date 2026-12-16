@@ -11,6 +11,7 @@ import '../providers/credit_card_providers.dart';
 import '../providers/household_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../theme/app_tokens.dart';
+import '../utils/payment_methods.dart';
 import '../utils/split_copies.dart';
 import 'add_subscription_sheet.dart';
 import 'app_toast.dart';
@@ -514,13 +515,17 @@ class SubscriptionCard extends ConsumerWidget {
                     'Monthly cost',
                     subscription.formatAmount(subscription.monthlyEquivalent),
                   ),
-                  if (subscription.cardId != null)
-                    if (ref.read(cardByIdProvider(subscription.cardId))
-                        case final card?)
-                      DetailRow(
-                        'Card',
-                        '${card.name} · payment due ${DateFormat('MMM d').format(card.dueDateForCharge(subscription.nextBillDate))}',
-                      ),
+                  if (ref.read(cardByIdProvider(subscription.cardId))
+                      case final card?)
+                    DetailRow(
+                      'Paid with',
+                      '${card.name} · payment due ${DateFormat('MMM d').format(card.dueDateForCharge(subscription.nextBillDate))}',
+                    )
+                  else if (!isPartnerSub && subscription.paymentMethod != null)
+                    DetailRow(
+                      'Paid with',
+                      paymentMethodLabel(subscription.paymentMethod!),
+                    ),
                   if (_isSplitCopy(ref))
                     DetailRow(
                       'Split',
@@ -536,6 +541,22 @@ class SubscriptionCard extends ConsumerWidget {
                           subscription.splitWith,
                         ),
                       ),
+                    ),
+                  ],
+
+                  if (subscription.notes?.trim().isNotEmpty ?? false) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Notes',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurface
+                            .withValues(alpha: 0.65),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subscription.notes!.trim(),
+                      style: theme.textTheme.bodyMedium,
                     ),
                   ],
 
