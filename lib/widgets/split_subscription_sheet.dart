@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import '../providers/preferences_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../services/split_service.dart';
 import '../utils/money.dart';
+import '../utils/split_copies.dart';
 import 'app_toast.dart';
 
 /// Shares (percent) for a split with [members]: the slider value for a
@@ -33,6 +35,14 @@ String? splitSharesError(Map<String, double> shares) {
     return 'Shares add up to ${total.toStringAsFixed(total % 1 == 0 ? 0 : 1)}% — more than 100%';
   }
   return null;
+}
+
+/// The owner's percentage next to the members' [shares], never below 0.
+/// A half-typed field (NaN) counts as 0.
+double ownerPercent(Map<String, double> shares) {
+  final members =
+      shares.values.fold<double>(0, (a, b) => a + (b.isNaN ? 0 : b));
+  return math.max(0, 100 - members);
 }
 
 class SplitSubscriptionSheet extends ConsumerStatefulWidget {
@@ -124,10 +134,11 @@ class _SplitSubscriptionSheetState
       for (final e in shares.entries)
         e.key: e.value.isNaN ? 0.0 : roundCents(base * e.value / 100),
     };
-    final myShare = roundCents(base) -
-        memberAmounts.values.fold<double>(0, (a, b) => a + b);
-    final myPercent = 100 -
-        shares.values.fold<double>(0, (a, b) => a + (b.isNaN ? 0 : b));
+    // Both stop at 0 while the shares typed in add up to more than 100%.
+    final myShare = ownerShareAmount(base, [
+      for (final p in shares.values) {'sharePercent': p.isNaN ? 0 : p},
+    ]);
+    final myPercent = ownerPercent(shares);
     final hasSplit = _existing.isNotEmpty;
 
     return Container(
