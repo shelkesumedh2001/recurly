@@ -1,6 +1,6 @@
-# Recurly - Quick Start Guide
+# Monthglass - Quick Start Guide
 
-> Recurly is live on the Google Play Store as of 2026-06-29 (v1.0.0+4). This guide is for running the app locally from source.
+> Monthglass is live on the Google Play Store as of 2026-06-29 (v1.0.0+4). This guide is for running the app locally from source.
 
 ## Get Running in 3 Steps
 
@@ -25,7 +25,7 @@ For deeper setup (prerequisites, Firebase config, release builds), see [`SETUP_G
 
 ## What the App Does
 
-Recurly is an offline-first subscription tracker with optional cloud sync and household sharing. The full feature list lives in [`README.md`](README.md); for architecture and data-model detail see [`PROJECT_STATE.md`](PROJECT_STATE.md).
+Monthglass is an offline-first subscription tracker with optional cloud sync and household sharing. The full feature list lives in [`README.md`](README.md); for architecture and data-model detail see [`PROJECT_STATE.md`](PROJECT_STATE.md).
 
 Headline capabilities:
 - Add/edit/archive subscriptions; Recently Deleted with 30-day grace

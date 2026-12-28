@@ -57,6 +57,8 @@ void main() {
     );
 
     final json = BackupService().buildBackupJson();
+    // Every released version checks this id, so it must never change.
+    expect((jsonDecode(json) as Map<String, dynamic>)['app'], 'recurly');
 
     // Wipe everything.
     await DatabaseService().deleteAllSubscriptions();

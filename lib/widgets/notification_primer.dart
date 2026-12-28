@@ -13,7 +13,7 @@ import 'common/app_bottom_sheet.dart';
 /// permission dialog.
 ///
 /// Why this exists: the request used to run inside `main()` before
-/// `runApp()`, so the OS asked "Allow Recurly to send notifications?" over a
+/// `runApp()`, so the OS asked "Allow Monthglass to send notifications?" over a
 /// blank screen, before the user had seen anything or entered any data. On
 /// Android 13+ two dismissals deny POST_NOTIFICATIONS permanently, and
 /// reminders are the only thing that brings anyone back to a subscription
@@ -182,7 +182,7 @@ class NotificationPrimerSheet extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '${subscription.name} bills on $billDate. Recurly can remind you '
+            '${subscription.name} bills on $billDate. Monthglass can remind you '
             '$leadDescription, so a renewal never catches you out.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurface.withValues(alpha: 0.65),

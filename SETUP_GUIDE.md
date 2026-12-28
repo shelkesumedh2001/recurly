@@ -1,6 +1,6 @@
-# Recurly - Complete Setup Guide
+# Monthglass - Complete Setup Guide
 
-> Recurly is live on the Google Play Store as v1.0.0+4 (2026-06-29). This guide covers everything needed to build, run, and release the app from source — local debug runs, Firebase wiring, and signed release AABs.
+> Monthglass is live on the Google Play Store as v1.0.0+4 (2026-06-29). This guide covers everything needed to build, run, and release the app from source — local debug runs, Firebase wiring, and signed release AABs.
 
 ## Prerequisites
 
@@ -104,7 +104,7 @@ For Hive field allocations (HiveField 0–22) and the full feature list, see `PR
 
 ## Firebase Setup
 
-Recurly uses Firebase for Authentication (Google + Email/Password + Apple) and Cloud Firestore (sync, household, split).
+Monthglass uses Firebase for Authentication (Google + Email/Password + Apple) and Cloud Firestore (sync, household, split).
 
 ### Required for cloud sync to work
 
@@ -255,7 +255,7 @@ You haven't run `build_runner`. See Step 2.
 
 ### Material You / dynamic color not picking up wallpaper
 
-Recurly removed the `dynamic_color` package because v1.8.1 was incompatible with Flutter 3.27+. The app uses theme presets and a custom color picker instead — wallpaper adaptation is intentionally not in. See `PROJECT_STATE.md` → "Architecture Decisions".
+Monthglass removed the `dynamic_color` package because v1.8.1 was incompatible with Flutter 3.27+. The app uses theme presets and a custom color picker instead — wallpaper adaptation is intentionally not in. See `PROJECT_STATE.md` → "Architecture Decisions".
 
 ### Hot reload not picking up `@HiveType` model changes
 

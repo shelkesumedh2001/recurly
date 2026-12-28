@@ -9,7 +9,7 @@ import 'constants.dart';
 /// each release, and a matching [ChangelogRelease] added to [kChangelog]
 /// (newest first). The sheet auto-shows once per upgrade: never on first
 /// install, never on downgrade (mirrors Minus's `decideChangelog` pattern).
-const String kAppBuild = '1.0.8+13';
+const String kAppBuild = '1.1.0+14';
 
 class ChangelogRelease {
   const ChangelogRelease({required this.build, required this.notes});
@@ -18,6 +18,13 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelog = [
+  ChangelogRelease(
+    build: '1.1.0+14',
+    notes: [
+      'Recurly is now Monthglass. Same app, new name: your subscriptions, reminders and household are all still here',
+      'Your old Recurly backups still restore as usual',
+    ],
+  ),
   ChangelogRelease(
     build: '1.0.8+13',
     notes: [
@@ -49,7 +56,7 @@ const List<ChangelogRelease> kChangelog = [
       'New: Spending over time — see what you were billed each month, split by category, and tap a category to see just that one',
       'New: your own categories now work — file any subscription under a category you create and see it in charts, budgets and exports',
       'Made for big screens: foldables, tablets and landscape now get side navigation, your list and summary side by side, and two-column analytics',
-      'Free trials: when a trial ends, Recurly counts the price you actually pay from then on and asks whether you kept it',
+      'Free trials: when a trial ends, the app counts the price you actually pay from then on and asks whether you kept it',
       'Household splits: price, date and archive changes now reach your partner straight away, you can change or stop a split, and leaving a household cleans up properly',
       'Analytics, budgets and exports now count your share of split subscriptions, so every screen agrees with Home',
       'Budget alerts now show on Home when you get close to your limit',

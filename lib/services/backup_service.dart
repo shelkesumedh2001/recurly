@@ -78,6 +78,10 @@ class BackupService {
 
   static const int formatVersion = 1;
 
+  /// Identifies the file format, not the app's display name. Changing it would
+  /// make every existing backup unreadable.
+  static const String _formatId = 'recurly';
+
   /// Refuse absurdly large files before decoding (backup files are KBs).
   static const int _maxFileBytes = 10 * 1024 * 1024;
 
@@ -85,7 +89,7 @@ class BackupService {
   String buildBackupJson() {
     final now = clock.now();
     final payload = <String, dynamic>{
-      'app': 'recurly',
+      'app': _formatId,
       'formatVersion': formatVersion,
       'exportedAt': now.toIso8601String(),
       'appBuild': kAppBuild,
@@ -112,7 +116,7 @@ class BackupService {
     final json = buildBackupJson();
     final directory = await getTemporaryDirectory();
     final stamp = DateFormat('yyyy-MM-dd').format(clock.now());
-    final file = File('${directory.path}/recurly-backup-$stamp.json');
+    final file = File('${directory.path}/monthglass-backup-$stamp.json');
     await file.writeAsString(json);
     await Share.shareXFiles(
       [XFile(file.path, mimeType: 'application/json')],
@@ -122,7 +126,7 @@ class BackupService {
   /// Let the user pick a backup file and merge it in.
   ///
   /// Returns null if the picker was cancelled. Throws [FormatException]
-  /// with a user-readable message when the file isn't a Recurly backup.
+  /// with a user-readable message when the file isn't a Monthglass backup.
   Future<BackupRestoreResult?> restoreFromFile() async {
     final picked = await FilePicker.pickFiles();
     final path = picked?.files.single.path;
@@ -155,14 +159,14 @@ class BackupService {
     try {
       data = jsonDecode(json) as Map<String, dynamic>;
     } catch (_) {
-      throw const FormatException("That file isn't a Recurly backup.");
+      throw const FormatException("That file isn't a Monthglass backup.");
     }
-    if (data['app'] != 'recurly' || data['subscriptions'] is! List) {
-      throw const FormatException("That file isn't a Recurly backup.");
+    if (data['app'] != _formatId || data['subscriptions'] is! List) {
+      throw const FormatException("That file isn't a Monthglass backup.");
     }
     if ((data['formatVersion'] as num? ?? 0) > formatVersion) {
       throw const FormatException(
-        'This backup was made by a newer version of Recurly — '
+        'This backup was made by a newer version of Monthglass — '
         'update the app to restore it.',
       );
     }

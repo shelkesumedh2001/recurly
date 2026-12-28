@@ -123,7 +123,7 @@ class SettingsScreen extends ConsumerWidget {
             SettingsTile(
               icon: Icons.settings_backup_restore_rounded,
               title: 'Restore',
-              subtitle: 'Import a Recurly backup file',
+              subtitle: 'Import a Monthglass backup file',
               onTap: () => _restore(context, ref),
             ),
             SettingsTile(
@@ -165,12 +165,12 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () async {
                 // Pre-fill diagnostics so reports are actionable without a
                 // back-and-forth (app build, OS, sub count).
-                final diagnostics = 'App: Recurly $kAppBuild\n'
+                final diagnostics = 'App: Monthglass $kAppBuild\n'
                     'OS: Android ${Platform.operatingSystemVersion}\n'
                     'Subscriptions: ${DatabaseService().getActiveSubscriptionCount()} active\n';
                 final uri = Uri.parse(
                   'mailto:shelkesumedh2001@gmail.com'
-                  '?subject=${Uri.encodeComponent('Recurly Bug Report ($kAppBuild)')}'
+                  '?subject=${Uri.encodeComponent('Monthglass Bug Report ($kAppBuild)')}'
                   '&body=${Uri.encodeComponent('Describe the bug:\n\n\nSteps to reproduce:\n1. \n2. \n3. \n\nExpected behavior:\n\n\n--- Diagnostics (please keep) ---\n$diagnostics')}',
                 );
                 try {

@@ -92,7 +92,7 @@ class InviteCodeCard extends StatelessWidget {
                 child: OutlinedButton.icon(
                   onPressed: () {
                     Share.share(
-                      'Join my household on Recurly! Use code: $code',
+                      'Join my household on Monthglass! Use code: $code',
                     );
                   },
                   icon: const Icon(Icons.share, size: 18),

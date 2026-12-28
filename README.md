@@ -1,4 +1,4 @@
-# Recurly
+# Monthglass
 
 > Subscription tracker with Material You design for Android.
 

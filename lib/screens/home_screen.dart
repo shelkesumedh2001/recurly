@@ -663,7 +663,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       icon: Icons.receipt_long_outlined,
       title: 'Track your first subscription',
       message: 'Add anything that renews — streaming, cloud storage, '
-          'gym — and Recurly reminds you before it bills.',
+          'gym — and Monthglass reminds you before it bills.',
       actionLabel: 'Add subscription',
       onAction: _showAddSubscriptionSheet,
       footer: const Column(
