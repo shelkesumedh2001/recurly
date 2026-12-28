@@ -282,12 +282,12 @@ class ThemePresets {
   /// Get all available presets
   static List<ThemePreset> get all => [
     system,
-    monthglass,
-    monthglassLight,
     light,
     darkWarm,
     darkCool,
     amoled,
+    monthglass,
+    monthglassLight,
     sunset,
     ocean,
     forest,
