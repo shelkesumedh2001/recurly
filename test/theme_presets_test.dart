@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/theme/app_tokens.dart';
-import 'package:recurly/theme/theme_presets.dart';
+import 'package:monthglass/theme/app_tokens.dart';
+import 'package:monthglass/theme/theme_presets.dart';
 
 void main() {
   // Ocean's cyan subtext made unselected nav tabs look selected

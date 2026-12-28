@@ -8,25 +8,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/main.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/providers/auth_providers.dart';
-import 'package:recurly/providers/preferences_providers.dart';
-import 'package:recurly/screens/main_navigation.dart';
-import 'package:recurly/screens/onboarding_screen.dart';
-import 'package:recurly/services/budget_service.dart';
-import 'package:recurly/services/credit_card_service.dart';
-import 'package:recurly/services/currency_service.dart';
-import 'package:recurly/services/custom_category_service.dart';
-import 'package:recurly/services/database_service.dart';
-import 'package:recurly/services/notification_service.dart';
-import 'package:recurly/services/preferences_service.dart';
-import 'package:recurly/services/sync_service.dart';
-import 'package:recurly/services/theme_service.dart';
-import 'package:recurly/widgets/add_subscription_sheet.dart';
+import 'package:monthglass/main.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/preferences_providers.dart';
+import 'package:monthglass/screens/main_navigation.dart';
+import 'package:monthglass/screens/onboarding_screen.dart';
+import 'package:monthglass/services/budget_service.dart';
+import 'package:monthglass/services/credit_card_service.dart';
+import 'package:monthglass/services/currency_service.dart';
+import 'package:monthglass/services/custom_category_service.dart';
+import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/services/notification_service.dart';
+import 'package:monthglass/services/preferences_service.dart';
+import 'package:monthglass/services/sync_service.dart';
+import 'package:monthglass/services/theme_service.dart';
+import 'package:monthglass/widgets/add_subscription_sheet.dart';
 
-/// Boots the real app shell (RecurlyApp → MainNavigation → HomeScreen)
+/// Boots the real app shell (MonthglassApp → MainNavigation → HomeScreen)
 /// against mocked Firebase, a fake Firestore, and temp-dir Hive boxes.
 /// Catches provider-wiring and startup regressions the unit tests can't.
 void main() {
@@ -36,7 +36,7 @@ void main() {
     setupFirebaseCoreMocks();
     await Firebase.initializeApp();
 
-    tempDir = await Directory.systemTemp.createTemp('recurly_smoke_');
+    tempDir = await Directory.systemTemp.createTemp('monthglass_smoke_');
     Hive.init(tempDir.path);
     DatabaseService.registerAdapters();
 
@@ -82,7 +82,7 @@ void main() {
           // channels that don't exist in tests.
           authStateProvider.overrideWith((ref) => Stream.value(null)),
         ],
-        child: const RecurlyApp(),
+        child: const MonthglassApp(),
       );
 
   testWidgets('App smoke test', (WidgetTester tester) async {
@@ -93,7 +93,7 @@ void main() {
     await tester.pump();
 
     // The app shell built without crashing and reached the main navigation.
-    expect(find.byType(RecurlyApp), findsOneWidget);
+    expect(find.byType(MonthglassApp), findsOneWidget);
     expect(find.byType(MainNavigation), findsOneWidget);
   });
 

@@ -1,11 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/household.dart';
-import 'package:recurly/models/user_profile.dart';
-import 'package:recurly/providers/auth_providers.dart';
-import 'package:recurly/providers/household_providers.dart';
-import 'package:recurly/services/household_service.dart';
+import 'package:monthglass/models/household.dart';
+import 'package:monthglass/models/user_profile.dart';
+import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/household_providers.dart';
+import 'package:monthglass/services/household_service.dart';
 
 class _FakeUser extends Fake implements User {
   @override

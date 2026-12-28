@@ -159,7 +159,7 @@ void main() async {
   // Run app with Riverpod
   runApp(
     const ProviderScope(
-      child: RecurlyApp(),
+      child: MonthglassApp(),
     ),
   );
 }
@@ -173,8 +173,8 @@ final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
 /// ScaffoldMessenger interaction quirks.
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
-class RecurlyApp extends ConsumerWidget {
-  const RecurlyApp({super.key});
+class MonthglassApp extends ConsumerWidget {
+  const MonthglassApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

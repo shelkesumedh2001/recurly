@@ -4,12 +4,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/models/sync_status.dart';
-import 'package:recurly/services/database_service.dart';
-import 'package:recurly/services/sync_queue.dart';
-import 'package:recurly/services/sync_service.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/models/sync_status.dart';
+import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/services/sync_queue.dart';
+import 'package:monthglass/services/sync_service.dart';
 
 /// Exercises the sync merge + offline-queue drain logic against
 /// fake_cloud_firestore — the paths the manual 2-device checklist covers
@@ -45,7 +45,7 @@ void main() {
   }
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('recurly_sync_fs_');
+    tempDir = await Directory.systemTemp.createTemp('monthglass_sync_fs_');
     Hive.init(tempDir.path);
     DatabaseService.registerAdapters();
     subsBox = await Hive.openBox<Subscription>('sync_fs_subs');

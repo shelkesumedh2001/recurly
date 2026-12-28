@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/services/theme_service.dart';
+import 'package:monthglass/services/theme_service.dart';
 
 /// Guards the accent-color bug: `Color.r/g/b` are 0.0–1.0 doubles, so a
 /// bare `.toInt()` floored every channel to 0 and turned every accent into

@@ -2,12 +2,12 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/custom_category.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/providers/analytics_providers.dart';
-import 'package:recurly/utils/spend_history.dart';
-import 'package:recurly/widgets/analytics/spend_history_chart.dart';
+import 'package:monthglass/models/custom_category.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/analytics_providers.dart';
+import 'package:monthglass/utils/spend_history.dart';
+import 'package:monthglass/widgets/analytics/spend_history_chart.dart';
 
 final DateTime _now = DateTime(2026, 10, 20);
 

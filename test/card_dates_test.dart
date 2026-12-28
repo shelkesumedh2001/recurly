@@ -1,7 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/credit_card.dart';
-import 'package:recurly/utils/card_dates.dart';
+import 'package:monthglass/models/credit_card.dart';
+import 'package:monthglass/utils/card_dates.dart';
 
 void main() {
   group('nextOccurrenceOfDay', () {

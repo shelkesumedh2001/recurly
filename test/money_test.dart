@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/utils/money.dart';
+import 'package:monthglass/utils/money.dart';
 
 void main() {
   group('roundMoney (bug #5 — floating-point money drift)', () {

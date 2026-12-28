@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/split_proposal.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/services/split_service.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/split_proposal.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/services/split_service.dart';
 
 void main() {
   final now = DateTime(2026, 11, 17, 10);

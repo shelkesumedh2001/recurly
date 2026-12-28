@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
 
 Subscription _sub({
   String id = 'sub-1',

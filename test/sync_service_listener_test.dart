@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/services/sync_service.dart';
+import 'package:monthglass/services/sync_service.dart';
 
 void main() {
   group('SyncService remote-data-change ticker', () {

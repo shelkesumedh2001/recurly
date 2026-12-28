@@ -1,10 +1,10 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/app_preferences.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/widgets/notification_primer.dart';
+import 'package:monthglass/models/app_preferences.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/widgets/notification_primer.dart';
 
 /// Pins the notification primer: who gets asked, when, at most how often,
 /// and what the ask actually says.

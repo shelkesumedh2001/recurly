@@ -1,9 +1,9 @@
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/app_preferences.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/services/notification_service.dart';
+import 'package:monthglass/models/app_preferences.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/services/notification_service.dart';
 
 /// What a free trial costs before and after it ends: totals, upcoming
 /// charges and reminders.

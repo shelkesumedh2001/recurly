@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/main.dart' show rootNavigatorKey;
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/providers/subscription_providers.dart';
-import 'package:recurly/providers/trial_providers.dart';
-import 'package:recurly/widgets/trial/trial_ended_banner.dart';
+import 'package:monthglass/main.dart' show rootNavigatorKey;
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/subscription_providers.dart';
+import 'package:monthglass/providers/trial_providers.dart';
+import 'package:monthglass/widgets/trial/trial_ended_banner.dart';
 
 /// Records calls; the real notifier needs Hive + notifications.
 class _FakeNotifier extends StateNotifier<AsyncValue<List<Subscription>>>

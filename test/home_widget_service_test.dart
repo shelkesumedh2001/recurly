@@ -4,17 +4,17 @@ import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/services/currency_service.dart';
-import 'package:recurly/services/database_service.dart';
-import 'package:recurly/services/home_widget_service.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/services/currency_service.dart';
+import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/services/home_widget_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('the next bill of a trial shows its post-trial price', () async {
-    final dir = await Directory.systemTemp.createTemp('recurly_widget_');
+    final dir = await Directory.systemTemp.createTemp('monthglass_widget_');
     addTearDown(() => dir.delete(recursive: true));
     Hive.init(dir.path);
     DatabaseService.registerAdapters();

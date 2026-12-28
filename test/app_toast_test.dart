@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/main.dart' show rootNavigatorKey;
-import 'package:recurly/widgets/app_toast.dart';
+import 'package:monthglass/main.dart' show rootNavigatorKey;
+import 'package:monthglass/widgets/app_toast.dart';
 
 void main() {
   testWidgets('a toast shows above an open keyboard', (tester) async {

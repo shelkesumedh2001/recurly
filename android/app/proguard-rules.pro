@@ -1,4 +1,4 @@
-# R8 keep rules for Recurly (Task 12).
+# R8 keep rules for Monthglass.
 # Flutter's own engine/embedding rules ship with the Flutter Gradle plugin;
 # Firebase/Play services ship consumer rules in their AARs. Only plugins
 # that reflect over their own model classes need help here.

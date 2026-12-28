@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/exchange_rate.dart';
-import 'package:recurly/services/currency_service.dart';
+import 'package:monthglass/models/exchange_rate.dart';
+import 'package:monthglass/services/currency_service.dart';
 
 ExchangeRateCache _cache({
   String base = 'USD',

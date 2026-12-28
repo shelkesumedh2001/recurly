@@ -2,14 +2,14 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/services/sync_queue.dart';
+import 'package:monthglass/services/sync_queue.dart';
 
 void main() {
   late Directory tempDir;
   late Box<dynamic> box;
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('recurly_sync_queue_');
+    tempDir = await Directory.systemTemp.createTemp('monthglass_sync_queue_');
     Hive.init(tempDir.path);
     box = await Hive.openBox<dynamic>('sync_queue_test');
   });

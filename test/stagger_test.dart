@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/utils/stagger.dart';
+import 'package:monthglass/utils/stagger.dart';
 
 /// Regression for the Oct 2026 user report: a flat £5/month projection
 /// rendered each later month smaller (£5 → … → £4.38) because the staggered

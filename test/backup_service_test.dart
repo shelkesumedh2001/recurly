@@ -4,19 +4,19 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/services/backup_service.dart';
-import 'package:recurly/services/budget_service.dart';
-import 'package:recurly/services/credit_card_service.dart';
-import 'package:recurly/services/custom_category_service.dart';
-import 'package:recurly/services/database_service.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/services/backup_service.dart';
+import 'package:monthglass/services/budget_service.dart';
+import 'package:monthglass/services/credit_card_service.dart';
+import 'package:monthglass/services/custom_category_service.dart';
+import 'package:monthglass/services/database_service.dart';
 
 void main() {
   late Directory tempDir;
 
   setUpAll(() async {
-    tempDir = await Directory.systemTemp.createTemp('recurly_backup_');
+    tempDir = await Directory.systemTemp.createTemp('monthglass_backup_');
     Hive.init(tempDir.path);
     DatabaseService.registerAdapters();
 

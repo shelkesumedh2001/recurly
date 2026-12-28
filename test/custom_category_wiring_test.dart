@@ -3,15 +3,15 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/models/custom_category.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/providers/category_providers.dart';
-import 'package:recurly/services/custom_category_service.dart';
-import 'package:recurly/services/database_service.dart';
-import 'package:recurly/utils/spend_history.dart';
-import 'package:recurly/utils/split_copies.dart';
-import 'package:recurly/widgets/category/icon_picker_sheet.dart';
+import 'package:monthglass/models/custom_category.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/category_providers.dart';
+import 'package:monthglass/services/custom_category_service.dart';
+import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/utils/spend_history.dart';
+import 'package:monthglass/utils/split_copies.dart';
+import 'package:monthglass/widgets/category/icon_picker_sheet.dart';
 
 /// Custom categories wired into subscriptions, and the emoji picker.
 class _FakeCustomCategories extends CustomCategoryNotifier {
@@ -59,7 +59,7 @@ void main() {
   });
 
   test('customCategoryId survives Hive (HiveField 24)', () async {
-    final dir = await Directory.systemTemp.createTemp('recurly_cat_');
+    final dir = await Directory.systemTemp.createTemp('monthglass_cat_');
     Hive.init(dir.path);
     DatabaseService.registerAdapters();
     final box = await Hive.openBox<Subscription>('cat_test');
