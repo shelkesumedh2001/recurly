@@ -6,6 +6,7 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'providers/currency_providers.dart';
 import 'providers/preferences_providers.dart';
 import 'providers/theme_providers.dart';
 import 'screens/main_navigation.dart';
@@ -182,6 +183,18 @@ class MonthglassApp extends ConsumerWidget {
     final lightTheme = ref.watch(lightThemeProvider);
     final darkTheme = ref.watch(darkThemeProvider);
     final themeMode = ref.watch(themeModeProvider);
+
+    // Home-screen widgets use the app's theme and currency.
+    ref
+      ..listen(
+        themePreferencesProvider,
+        (_, __) => HomeWidgetService().updateWidgetData(),
+      )
+      ..listen(
+        displayCurrencyProvider,
+        (_, currency) =>
+            HomeWidgetService().updateWidgetData(displayCurrency: currency),
+      );
 
     // First-run gate: show the theme-picker onboarding until it's completed.
     final onboardingComplete = ref.watch(

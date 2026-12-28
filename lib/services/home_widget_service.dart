@@ -1,12 +1,18 @@
+import 'dart:convert';
+
+import 'package:clock/clock.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:home_widget/home_widget.dart';
 
 import '../models/subscription.dart';
 import '../services/currency_service.dart';
 import '../utils/split_copies.dart';
+import '../utils/widget_schedule.dart';
+import 'custom_category_service.dart';
 import 'database_service.dart';
 import 'preferences_service.dart';
+import 'theme_service.dart';
 
 /// Service for managing home screen widgets
 class HomeWidgetService {
@@ -14,20 +20,19 @@ class HomeWidgetService {
   HomeWidgetService._();
   static final HomeWidgetService _instance = HomeWidgetService._();
 
-  // Android widget provider name
-  static const String _androidWidgetProvider = 'SubscriptionWidgetProvider';
+  /// Android widgets, by full class name: the package of a side-by-side test
+  /// build differs from the package of its classes.
+  static const List<String> _androidProviders = [
+    'com.sumedh.recurly.SubscriptionWidgetProvider',
+    'com.sumedh.recurly.HourglassWidgetProvider',
+    'com.sumedh.recurly.MonthWidgetProvider',
+  ];
 
   // iOS widget kind (for future iOS support)
   static const String _iOSWidgetKind = 'SubscriptionWidget';
 
-  // Widget data keys
-  static const String _keyTotalSpend = 'total_spend';
-  static const String _keyNextRenewalName = 'next_renewal_name';
-  static const String _keyNextRenewalDate = 'next_renewal_date';
-  static const String _keyNextRenewalPrice = 'next_renewal_price';
-  static const String _keySubscriptionCount = 'subscription_count';
-  static const String _keyCurrency = 'currency';
-  static const String _keyLastUpdated = 'last_updated';
+  /// JSON from [buildWidgetSchedule].
+  static const String scheduleKey = 'schedule';
 
   /// Initialize the home widget service
   Future<void> initialize() async {
@@ -40,108 +45,73 @@ class HomeWidgetService {
     }
   }
 
-  /// Update widget data with current subscription info
+  /// Give the widgets fresh data and colours, and redraw them.
   Future<void> updateWidgetData({String? displayCurrency}) async {
     try {
-      final db = DatabaseService();
-      final subscriptions = db.getActiveSubscriptions();
+      final currency =
+          displayCurrency ?? PreferencesService().getPreferences().displayCurrency;
       final currencyService = CurrencyService();
+      final rates = currencyService.getCachedRates();
 
-      // Get display currency from preferences if not provided
-      displayCurrency ??= PreferencesService().getPreferences().displayCurrency;
-
-      // What I pay per month — my share of split subs, like Home and
-      // Analytics.
       String? uid;
       try {
         uid = FirebaseAuth.instance.currentUser?.uid;
       } catch (_) {
-        uid = null; // Firebase not initialized (tests) — nothing is split
-      }
-      double totalMonthly = 0;
-      for (final sub in subscriptions) {
-        final converted = currencyService.convert(
-          amount: sub.monthlyEquivalent * myShareFraction(sub, uid),
-          from: sub.currency,
-          to: displayCurrency,
-          rates: currencyService.getCachedRates(),
-        );
-        totalMonthly += converted;
+        uid = null; // Firebase not initialized (tests): nothing is split
       }
 
-      // Find next upcoming renewal
-      Subscription? nextRenewal;
-      if (subscriptions.isNotEmpty) {
-        final sorted = List<Subscription>.from(subscriptions)
-          ..sort((a, b) => a.nextBillDate.compareTo(b.nextBillDate));
-        nextRenewal = sorted.first;
-      }
+      final themeService = ThemeService();
+      final theme = themeService.getPreferences();
+      WidgetPalette palette(Brightness brightness) => WidgetPalette.of(
+            themeService.getEffectivePreset(theme, brightness),
+            customAccent:
+                themeService.parseHexColor(theme.customAccentColorHex),
+          );
 
-      // Format currency
-      final formattedTotal = currencyService.formatAmount(totalMonthly, displayCurrency);
+      final schedule = buildWidgetSchedule(
+        subscriptions: DatabaseService().getAllSubscriptions(),
+        now: clock.now(),
+        // My share of split subs, like Home and Analytics.
+        shareOf: (sub) => myShareFraction(sub, uid),
+        convert: (amount, from) => currencyService.convert(
+          amount: amount,
+          from: from,
+          to: currency,
+          rates: rates,
+        ),
+        format: (amount) => currencyService.formatAmount(amount, currency),
+        iconOf: _iconOf,
+        light: palette(Brightness.light),
+        dark: palette(Brightness.dark),
+      );
 
-      // Format next renewal price in display currency
-      String nextRenewalPriceFormatted = '';
-      if (nextRenewal != null) {
-        final convertedPrice = currencyService.convert(
-          // What that bill charges: the post-trial price for a trial.
-          amount: nextRenewal.chargePerRenewal,
-          from: nextRenewal.currency,
-          to: displayCurrency,
-          rates: currencyService.getCachedRates(),
-        );
-        nextRenewalPriceFormatted = currencyService.formatAmount(convertedPrice, displayCurrency);
-      }
-
-      // Save data to widget
-      await Future.wait([
-        HomeWidget.saveWidgetData(_keyTotalSpend, formattedTotal),
-        HomeWidget.saveWidgetData(_keySubscriptionCount, subscriptions.length.toString()),
-        HomeWidget.saveWidgetData(_keyCurrency, displayCurrency),
-        HomeWidget.saveWidgetData(_keyLastUpdated, DateTime.now().toIso8601String()),
-        if (nextRenewal != null) ...[
-          HomeWidget.saveWidgetData(_keyNextRenewalName, nextRenewal.name),
-          HomeWidget.saveWidgetData(_keyNextRenewalDate, _formatRenewalDate(nextRenewal)),
-          HomeWidget.saveWidgetData(_keyNextRenewalPrice, nextRenewalPriceFormatted),
-        ] else ...[
-          HomeWidget.saveWidgetData(_keyNextRenewalName, 'No subscriptions'),
-          HomeWidget.saveWidgetData(_keyNextRenewalDate, ''),
-          HomeWidget.saveWidgetData(_keyNextRenewalPrice, ''),
-        ],
-      ]);
-
-      // Trigger widget update
+      await HomeWidget.saveWidgetData(scheduleKey, jsonEncode(schedule));
       await updateWidget();
-
-      debugPrint('Widget data updated: $formattedTotal/month, ${subscriptions.length} subscriptions');
     } catch (e) {
       debugPrint('Failed to update widget data: $e');
     }
   }
 
-  /// Trigger widget UI refresh
-  Future<void> updateWidget() async {
-    try {
-      await HomeWidget.updateWidget(
-        androidName: _androidWidgetProvider,
-        iOSName: _iOSWidgetKind,
-      );
-    } catch (e) {
-      debugPrint('Failed to update widget: $e');
-    }
+  /// The custom category's emoji, or the built-in category's.
+  String _iconOf(Subscription sub) {
+    final id = sub.customCategoryId;
+    final custom =
+        id == null ? null : CustomCategoryService().getCategoryById(id);
+    return custom != null && custom.isEmoji ? custom.icon : sub.category.icon;
   }
 
-  /// Format renewal date for display
-  String _formatRenewalDate(Subscription subscription) {
-    final days = subscription.daysUntilRenewal;
-    if (days == 0) return 'Today';
-    if (days == 1) return 'Tomorrow';
-    if (days < 7) return 'In $days days';
-
-    final date = subscription.nextBillDate;
-    final months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-                    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',];
-    return '${months[date.month - 1]} ${date.day}';
+  /// Redraw every widget from the saved data.
+  Future<void> updateWidget() async {
+    for (final provider in _androidProviders) {
+      try {
+        await HomeWidget.updateWidget(
+          qualifiedAndroidName: provider,
+          iOSName: _iOSWidgetKind,
+        );
+      } catch (e) {
+        debugPrint('Failed to update $provider: $e');
+      }
+    }
   }
 
   /// Register callback for widget clicks

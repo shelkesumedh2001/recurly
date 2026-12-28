@@ -41,10 +41,11 @@ class ThemeService {
     switch (preferences.themePresetId) {
       case 'system':
         return ThemeMode.system;
-      case 'light':
-        return ThemeMode.light;
       default:
-        return ThemeMode.dark;
+        final preset = ThemePresets.getById(preferences.themePresetId);
+        return preset.brightness == Brightness.light
+            ? ThemeMode.light
+            : ThemeMode.dark;
     }
   }
 

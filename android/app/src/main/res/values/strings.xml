@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Monthglass</string>
-    <string name="widget_description">View your monthly subscription spending and upcoming renewals at a glance.</string>
+    <string name="widget_next_bills">Next bills</string>
+    <string name="widget_next_bills_description">Your next bills, and what is left to pay this month.</string>
+    <string name="widget_hourglass">Hourglass</string>
+    <string name="widget_hourglass_description">What is left to pay this month, as sand in an hourglass.</string>
+    <string name="widget_month">Month</string>
+    <string name="widget_month_description">This month at a glance, with every billing day marked.</string>
 </resources>

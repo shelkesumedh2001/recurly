@@ -71,8 +71,9 @@
             </intent-filter>
         </receiver>
 
-        <!-- Home Screen Widget (Phase 5.6) -->
+        <!-- Home screen widgets -->
         <receiver android:name=".SubscriptionWidgetProvider"
+                  android:label="@string/widget_next_bills"
                   android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
@@ -80,6 +81,26 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/subscription_widget_info"/>
+        </receiver>
+        <receiver android:name=".HourglassWidgetProvider"
+                  android:label="@string/widget_hourglass"
+                  android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hourglass_widget_info"/>
+        </receiver>
+        <receiver android:name=".MonthWidgetProvider"
+                  android:label="@string/widget_month"
+                  android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/month_widget_info"/>
         </receiver>
     </application>
     <!-- Required to query activities that can process text, see:

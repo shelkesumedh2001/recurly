@@ -23,6 +23,8 @@ const List<ChangelogRelease> kChangelog = [
     notes: [
       'Recurly is now Monthglass. Same app, new name: your subscriptions, reminders and household are all still here',
       'New app icon, with a second one to choose from in Settings → App icon',
+      'New home-screen widgets: an hourglass of what is left to pay this month, your next bills, and the month at a glance. They match your theme',
+      'New themes: Monthglass and Monthglass Light',
       'Your old Recurly backups still restore as usual',
     ],
   ),
