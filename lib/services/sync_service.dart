@@ -739,8 +739,9 @@ class SyncService {
   /// split proposals (also those sent to others) and custom categories.
   ///
   /// [forGood] is for an account that goes away: what only the cloud has is
-  /// copied to this device first, and categories go outright. Otherwise they leave a marker, so the account's other devices
-  /// remove them too instead of uploading them again.
+  /// copied to this device first, and categories go outright. Otherwise they
+  /// leave a marker, so the account's other devices remove them too instead of
+  /// uploading them again.
   ///
   /// Stop the sync first, or its listener deletes the local data as well.
   Future<void> deleteCloudData(String uid, {required bool forGood}) async {

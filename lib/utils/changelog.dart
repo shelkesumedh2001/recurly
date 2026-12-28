@@ -30,6 +30,7 @@ const List<ChangelogRelease> kChangelog = [
       'Fixed: budget limits are converted when you change the display currency, and keep their cents',
       'Fixed: the renewal calendar shows past bills, today\'s and those of archived subscriptions',
       'Fixed: card statements count bills already charged, not only those still to come',
+      'Fixed: subscriptions deleted on one device no longer come back from another, and changes made offline are kept',
       'The light themes are easier to read',
       'Your old Recurly backups still restore as usual',
     ],
