@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show DateUtils;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -105,8 +107,10 @@ class NotificationService {
     // Look ahead several billing cycles: reminders used to cover only the
     // NEXT bill, so a user who didn't open the app for a while silently
     // stopped getting them (rescheduling only happens at app launch).
-    var billDate = subscription.nextBillDate;
-    for (var occurrence = 0; occurrence < lookAheadCycles; occurrence++) {
+    var billDate = firstBillToRemind(subscription);
+    // A bill due today comes on top of the look-ahead.
+    final bills = lookAheadCycles + (_isToday(billDate) ? 1 : 0);
+    for (var occurrence = 0; occurrence < bills; occurrence++) {
       // The trial-end bill already gets "trial ends — cancel before…"
       // reminders; a second "renews" one for the same charge contradicts
       // it. Only skipped when those trial reminders exist.
@@ -151,6 +155,33 @@ class NotificationService {
         billDate.month == end.month &&
         billDate.day == end.day;
   }
+
+  /// The bill reminders start from: today's when there is one, otherwise the
+  /// next. [Subscription.nextBillDate] is already past a bill due today, so
+  /// starting there would drop the "renews today" reminder of anyone who
+  /// opens the app before it fires.
+  @visibleForTesting
+  static DateTime firstBillToRemind(Subscription subscription) {
+    final now = clock.now();
+    final today = DateTime(now.year, now.month, now.day);
+    // Adding a sub that starts today is not a renewal.
+    final justAdded = DateUtils.isSameDay(subscription.createdAt, today) &&
+        DateUtils.isSameDay(subscription.firstBillDate, today);
+    final billsToday = subscription.renewalsInRange(today, today).isNotEmpty;
+    return billsToday && !justAdded ? today : subscription.nextBillDate;
+  }
+
+  /// Like [firstBillToRemind], for a card's payment due date.
+  @visibleForTesting
+  static DateTime firstDueToRemind(CreditCardInfo card) {
+    final now = clock.now();
+    return nextOccurrenceOfDay(
+      card.dueDay,
+      DateTime(now.year, now.month, now.day - 1),
+    );
+  }
+
+  static bool _isToday(DateTime date) => DateUtils.isSameDay(date, clock.now());
 
   /// How many future billing cycles get reminders scheduled up front.
   static const int lookAheadCycles = 3;
@@ -266,8 +297,9 @@ class NotificationService {
     ];
 
     // Look ahead: one due date per month, same rationale as renewals.
-    var dueDate = card.nextDueDate;
-    for (var occurrence = 0; occurrence < lookAheadCycles; occurrence++) {
+    var dueDate = firstDueToRemind(card);
+    final payments = lookAheadCycles + (_isToday(dueDate) ? 1 : 0);
+    for (var occurrence = 0; occurrence < payments; occurrence++) {
       final dueText = DateFormat.yMMMd().format(dueDate);
       for (final daysBefore in reminders) {
         final whenText = switch (daysBefore) {
@@ -295,7 +327,7 @@ class NotificationService {
     if (!_initialized) return;
 
     try {
-      for (var occurrence = 0; occurrence < lookAheadCycles; occurrence++) {
+      for (var occurrence = 0; occurrence <= lookAheadCycles; occurrence++) {
         for (final daysBefore in const [3, 1, 0]) {
           await _notifications.cancel(
             _generateCardNotificationId(cardId, daysBefore, occurrence),
@@ -361,7 +393,7 @@ class NotificationService {
 
     try {
       // Renewal reminders (every offset × every look-ahead occurrence)
-      for (var occurrence = 0; occurrence < lookAheadCycles; occurrence++) {
+      for (var occurrence = 0; occurrence <= lookAheadCycles; occurrence++) {
         for (final daysBefore in const [7, 3, 1, 0]) {
           await _notifications.cancel(
             _generateNotificationId(subscriptionId, daysBefore, occurrence),

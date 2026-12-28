@@ -25,6 +25,7 @@ const List<ChangelogRelease> kChangelog = [
       'New app icon, with a second one to choose from in Settings → App icon',
       'New home-screen widgets: an hourglass of what is left to pay this month, your next bills, and the month at a glance. They match your theme',
       'New themes: Monthglass and Monthglass Light',
+      'Fixed: opening the app on a renewal day no longer cancels that day\'s reminder',
       'Your old Recurly backups still restore as usual',
     ],
   ),
