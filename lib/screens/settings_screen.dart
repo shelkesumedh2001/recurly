@@ -27,6 +27,7 @@ import '../services/credit_card_service.dart';
 import '../services/custom_category_service.dart';
 import '../services/database_service.dart';
 import '../services/notification_service.dart';
+import '../services/split_service.dart';
 import '../services/sync_queue.dart';
 import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
@@ -605,6 +606,9 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   void _showClearDataDialog(BuildContext context, WidgetRef ref) {
+    final signedIn = ref.read(currentFirebaseUserProvider) != null;
+    // Signed out, the cloud can't be cleared.
+    final keepsCloud = !signedIn && AccountLedger().dataOwner != null;
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -619,10 +623,19 @@ class SettingsScreen extends ConsumerWidget {
               const SizedBox(height: 12),
               _buildBullet(theme, 'All your subscriptions'),
               _buildBullet(theme, 'Credit cards, budgets and your categories'),
-              _buildBullet(theme, 'Cloud synced data'),
-              _buildBullet(theme, 'Split proposals'),
+              if (signedIn) ...[
+                _buildBullet(theme, 'Cloud synced data'),
+                _buildBullet(theme, 'Splits and split proposals'),
+              ],
               _buildBullet(theme, 'Scheduled notifications'),
               const SizedBox(height: 12),
+              if (keepsCloud) ...[
+                const Text(
+                  'What is saved in your account stays there. Sign in first '
+                  'to delete that too.',
+                ),
+                const SizedBox(height: 12),
+              ],
               Text(
                 'This action cannot be undone.',
                 style: TextStyle(
@@ -707,14 +720,17 @@ class SettingsScreen extends ConsumerWidget {
       sync.dispose();
       try {
         // The cloud first: if that fails, nothing is lost on this device.
-        if (uid != null) await sync.deleteCloudData(uid, forGood: false);
+        if (uid != null) {
+          // Or the split sync would bring back my copies of them.
+          await SplitService().leaveAllSplits(uid);
+          await sync.deleteCloudData(uid, forGood: false);
+        }
 
         await DatabaseService().deleteAllSubscriptions();
         await CreditCardService().deleteAll();
         await CustomCategoryService().deleteAll();
         await BudgetService().saveSettings(BudgetSettings());
-        final owner = uid ?? AccountLedger().dataOwner;
-        if (owner != null) await SyncQueue().removeAllFor(owner);
+        if (uid != null) await SyncQueue().removeAllFor(uid);
       } finally {
         if (uid != null) {
           await sync.initialize(uid);

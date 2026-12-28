@@ -136,8 +136,12 @@ class NotificationService {
     if (!preferences.notificationsEnabled) return;
 
     await _enqueue(() async {
-      await _cancelSubscription(subscription.id);
-      for (final reminder in _subscriptionReminders(subscription, preferences)) {
+      final reminders = _subscriptionReminders(subscription, preferences);
+      await _cancelSubscription(
+        subscription.id,
+        keep: {for (final reminder in reminders) reminder.id},
+      );
+      for (final reminder in reminders) {
         await _schedule(reminder);
       }
     });
@@ -169,48 +173,62 @@ class NotificationService {
 
     final offsets = _renewalOffsets(preferences);
     if (offsets.isNotEmpty) {
-      var wanted = lookAheadCycles;
-      var occurrence = 0;
       // Bounded: a bill can only be skipped while its reminders are already
       // past, which is at most the longest lead time.
-      final bills = subscription.billsFrom(firstBillToRemind(subscription));
-      for (final bill in bills.take(lookAheadCycles + 10)) {
-        if (occurrence >= wanted) break;
-        // The trial-end bill already gets "trial ends, cancel before"
-        // reminders; a second "renews" one for the same charge contradicts
-        // them.
-        if (isCoveredByTrialReminder(subscription, preferences, bill)) continue;
-        // A bill too close to be reminded of any more must not use up one of
-        // the bills looked ahead to.
-        if (!offsets.any(
-          (days) => _fireTime(bill, days, preferences).isAfter(now),
-        )) {
-          continue;
-        }
-        // A bill due today comes on top of the look-ahead.
-        if (_isToday(bill)) wanted++;
-        for (final days in offsets) {
+      final bills = subscription
+          .billsFrom(firstBillToRemind(subscription))
+          .take(lookAheadCycles + 10)
+          // The trial-end bill already gets "trial ends, cancel before"
+          // reminders; a second "renews" one for the same charge contradicts
+          // them.
+          .where(
+            (bill) => !isCoveredByTrialReminder(subscription, preferences, bill),
+          )
+          .toList();
+      // Each lead time looks ahead on its own: for a bill every day, the next
+      // ones are too close for a week's notice.
+      for (final days in offsets) {
+        var wanted = lookAheadCycles;
+        var occurrence = 0;
+        for (final bill in bills) {
+          if (occurrence >= wanted) break;
+          final fireAt = _fireTime(bill, days, preferences);
+          if (!_mayStillArrive(fireAt)) continue;
+          // A bill due today, and a reminder about to arrive, come on top of
+          // the look-ahead.
+          if (wanted == lookAheadCycles &&
+              (_isToday(bill) || !fireAt.isAfter(now))) {
+            wanted++;
+          }
           reminders.add(
             _renewalReminder(
               subscription,
               bill,
               days,
               occurrence,
-              _fireTime(bill, days, preferences),
+              fireAt,
               paidWith,
             ),
           );
+          occurrence++;
         }
-        occurrence++;
       }
     }
 
     return _upcoming(reminders);
   }
 
+  /// How late Android may deliver a reminder, as they aren't exact alarms.
+  static const Duration _deliveryDelay = Duration(minutes: 30);
+
+  /// Whether a reminder for [fireAt] is still to come, or due but possibly
+  /// not delivered yet. The latter keep their id, so that opening the app at
+  /// that moment doesn't replace them with a later one.
+  static bool _mayStillArrive(DateTime fireAt) =>
+      fireAt.add(_deliveryDelay).isAfter(clock.now());
+
   static List<Reminder> _upcoming(List<Reminder> reminders) {
-    final now = clock.now();
-    return reminders.where((r) => r.fireAt.isAfter(now)).toList()
+    return reminders.where((r) => _mayStillArrive(r.fireAt)).toList()
       ..sort((a, b) => a.fireAt.compareTo(b.fireAt));
   }
 
@@ -366,8 +384,12 @@ class NotificationService {
     if (!preferences.notificationsEnabled) return;
 
     await _enqueue(() async {
-      await _cancelCard(card.id);
-      for (final reminder in cardReminders(card, preferences)) {
+      final reminders = cardReminders(card, preferences);
+      await _cancelCard(
+        card.id,
+        keep: {for (final reminder in reminders) reminder.id},
+      );
+      for (final reminder in reminders) {
         await _schedule(reminder);
       }
     });
@@ -385,6 +407,11 @@ class NotificationService {
 
     // Look ahead: one due date per month, same rationale as renewals.
     var dueDate = firstDueToRemind(card);
+    // Numbered from the first payment that can still be reminded of.
+    while (offsets.isNotEmpty &&
+        !_mayStillArrive(_fireTime(dueDate, offsets.last, preferences))) {
+      dueDate = nextOccurrenceOfDay(card.dueDay, dueDate);
+    }
     final payments = lookAheadCycles + (_isToday(dueDate) ? 1 : 0);
     for (var occurrence = 0; occurrence < payments; occurrence++) {
       final dueText = DateFormat.yMMMd().format(dueDate);
@@ -417,14 +444,15 @@ class NotificationService {
     await _enqueue(() => _cancelCard(cardId));
   }
 
-  Future<void> _cancelCard(String cardId) async {
+  Future<void> _cancelCard(String cardId, {Set<int> keep = const {}}) async {
+    final ids = {
+      for (var occurrence = 0; occurrence <= lookAheadCycles; occurrence++)
+        for (final daysBefore in const [3, 1, 0])
+          _generateCardNotificationId(cardId, daysBefore, occurrence),
+    };
     try {
-      for (var occurrence = 0; occurrence <= lookAheadCycles; occurrence++) {
-        for (final daysBefore in const [3, 1, 0]) {
-          await _notifications.cancel(
-            _generateCardNotificationId(cardId, daysBefore, occurrence),
-          );
-        }
+      for (final id in ids.difference(keep)) {
+        await _notifications.cancel(id);
       }
     } catch (e) {
       debugPrint('Error cancelling card notifications: $e');
@@ -443,7 +471,7 @@ class NotificationService {
       at.hour,
       at.minute,
     );
-    // Don't schedule if date is in the past
+    // Due already: left as it is, in case it is still to be delivered.
     if (scheduledDate.isBefore(tz.TZDateTime.now(tz.local))) return;
 
     const androidDetails = AndroidNotificationDetails(
@@ -483,20 +511,24 @@ class NotificationService {
     await _enqueue(() => _cancelSubscription(subscriptionId));
   }
 
-  Future<void> _cancelSubscription(String subscriptionId) async {
-    try {
+  /// Cancel the reminders of a sub, except those with an id in [keep].
+  Future<void> _cancelSubscription(
+    String subscriptionId, {
+    Set<int> keep = const {},
+  }) async {
+    final ids = {
       // Renewal reminders (every offset × every look-ahead occurrence)
-      for (var occurrence = 0; occurrence <= lookAheadCycles; occurrence++) {
-        for (final daysBefore in const [7, 3, 1, 0]) {
-          await _notifications.cancel(
-            _generateNotificationId(subscriptionId, daysBefore, occurrence),
-          );
-        }
-      }
+      for (var occurrence = 0; occurrence <= lookAheadCycles; occurrence++)
+        for (final daysBefore in const [7, 3, 1, 0])
+          _generateNotificationId(subscriptionId, daysBefore, occurrence),
       // Trial reminders
-      await _notifications.cancel(_generateTrialNotificationId(subscriptionId, 7));
-      await _notifications.cancel(_generateTrialNotificationId(subscriptionId, 3));
-      await _notifications.cancel(_generateTrialNotificationId(subscriptionId, 1));
+      for (final daysBefore in const [7, 3, 1])
+        _generateTrialNotificationId(subscriptionId, daysBefore),
+    };
+    try {
+      for (final id in ids.difference(keep)) {
+        await _notifications.cancel(id);
+      }
     } catch (e) {
       debugPrint('Error cancelling notifications: $e');
     }

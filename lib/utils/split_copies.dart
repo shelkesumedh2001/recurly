@@ -168,6 +168,24 @@ Subscription? partnerCopyFor(
   );
 }
 
+/// Whether [a] and [b] are the same split. No entries and no list are alike.
+bool sameSplit(List<Map<String, dynamic>>? a, List<Map<String, dynamic>>? b) =>
+    _deepEquals(a ?? const <Object>[], b ?? const <Object>[]);
+
+/// Whether [sub] is a member's copy of [original], at that member's share.
+/// Versions before 1.1.0 didn't note whose data a device held, so a copy
+/// left there by the member can pass for the owner's own version.
+bool isCopyAtShare(Subscription sub, Subscription original) {
+  if (sub.splitWith?.isNotEmpty ?? false) return false;
+  if ((sub.price - original.price).abs() < 0.005) return false;
+  return (original.splitWith ?? const <Map<String, dynamic>>[]).any((e) {
+    final share = e['sharePercent'];
+    return e['accepted'] == true &&
+        share is num &&
+        (original.price * share / 100 - sub.price).abs() < 0.005;
+  });
+}
+
 /// Whether two copies differ in anything but `updatedAt`.
 bool copyDiffers(Subscription a, Subscription b) {
   final ja = a.toJson()..remove('updatedAt');
@@ -328,8 +346,9 @@ String? backupOwnerOf(Map<String, dynamic> data, List<Subscription> subs) {
 /// - A sub whose id this device already holds as someone else's (my copy
 ///   of a partner's split sub) is left alone, not replaced by a re-owned
 ///   full-price duplicate.
-/// - How a sub is split right now counts, not how it was at the time of the
-///   backup: a split that ended since would come back, already accepted.
+/// - How a sub is split and who sees it right now counts, not how it was at
+///   the time of the backup: a split that ended since would come back,
+///   already accepted, or leave a private sub visible.
 ///   [existing] gives this device's version of a sub.
 ({List<Subscription> write, int skipped}) planRestore(
   List<Subscription> subs, {
@@ -356,15 +375,19 @@ String? backupOwnerOf(Map<String, dynamic> data, List<Subscription> subs) {
     var restored = sub;
     if (myUid != null) restored = restored.copyWith(ownerUid: myUid);
     if (otherAccount) {
-      restored = restored.copyWith(clearSplitWith: true);
+      restored = restored.copyWith(
+        clearSplitWith: true,
+        householdVisible:
+            restored.householdVisible && !restored.splitMadeVisible,
+        splitMadeVisible: false,
+      );
     } else if (current != null) {
       final split = current.splitWith;
       restored = restored.copyWith(
         splitWith: split,
         clearSplitWith: split == null,
         splitMadeVisible: current.splitMadeVisible,
-        householdVisible:
-            (split?.isNotEmpty ?? false) || restored.householdVisible,
+        householdVisible: current.householdVisible,
       );
     }
     write.add(restored);

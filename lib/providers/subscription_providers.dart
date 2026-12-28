@@ -166,11 +166,17 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
 
   /// Push to sync if enabled (fire-and-forget to avoid blocking UI offline)
   void _syncPush(Subscription subscription) {
-    final isSyncEnabled = _ref.read(isSyncEnabledProvider);
-    if (!isSyncEnabled) return;
     final user = _ref.read(currentFirebaseUserProvider);
-    if (user == null) return;
-    SyncService().pushSubscription(user.uid, subscription);
+    if (user != null) {
+      SyncService().pushSubscription(user.uid, subscription);
+      return;
+    }
+    // Signed out: goes up when the account it belongs to signs in again,
+    // even if another one does so first.
+    final owner = AccountLedger().dataOwner;
+    if (owner != null && subscription.ownerUid != null) {
+      SyncQueue().enqueuePush(owner, subscription.id);
+    }
   }
 
   /// Delete from sync if enabled (fire-and-forget)

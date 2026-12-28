@@ -119,9 +119,10 @@ typedef CardCharge = ({Subscription subscription, DateTime date});
 
 /// Every bill on the card's currently accumulating statement (after the
 /// previous cutoff, up to the next one), in date order: those already charged
-/// as well as those still to come.
+/// as well as those still to come. Worked out anew whenever the cards are
+/// opened, as the statement period moves with the date.
 final cardStatementChargesProvider =
-    Provider.family<List<CardCharge>, String>((ref, cardId) {
+    Provider.autoDispose.family<List<CardCharge>, String>((ref, cardId) {
   final card = ref.watch(cardByIdProvider(cardId));
   if (card == null) return const [];
   final subs = [
@@ -140,7 +141,7 @@ final cardStatementChargesProvider =
 /// Converted total of the card's current statement, in the display currency.
 /// Full prices: the card is charged the whole bill of a split sub.
 final cardStatementTotalProvider =
-    Provider.family<double, String>((ref, cardId) {
+    Provider.autoDispose.family<double, String>((ref, cardId) {
   final charges = ref.watch(cardStatementChargesProvider(cardId));
   final displayCurrency = ref.watch(displayCurrencyProvider);
   final rates = ref.watch(exchangeRatesProvider).value;

@@ -30,10 +30,10 @@ Map<String, dynamic> buildWidgetSchedule({
   final bills = <_Bill>[];
   for (final sub in subscriptions) {
     final dates = billedDates(sub, start, end);
-    // The first bill beyond the schedule: the next one of a yearly sub, now
-    // or once its bill within the schedule has passed.
+    // The bills beyond the schedule that a list of the next ones may need:
+    // the next one of a yearly sub, or several of a weekly one.
     final beyond = sub.deletedAt == null && !sub.isArchived
-        ? [sub.billsFrom(addCalendarDays(end, 1)).first]
+        ? _billsBeyond(sub, end)
         : const <DateTime>[];
     for (final date in [...dates, ...beyond]) {
       final charge = priceOn(sub, date);
@@ -97,6 +97,17 @@ Map<String, dynamic> buildWidgetSchedule({
 }
 
 const int _daysAhead = 60;
+
+/// The most bills a widget lists (WidgetPainter.billList).
+const int _listedBills = 6;
+
+/// The next bill after [end], and those that follow within two months.
+Iterable<DateTime> _billsBeyond(Subscription sub, DateTime end) {
+  final soon = addCalendarDays(end, 60);
+  final bills = sub.billsFrom(addCalendarDays(end, 1)).take(_listedBills);
+  final next = bills.first;
+  return bills.where((bill) => bill == next || !bill.isAfter(soon));
+}
 
 String _isoDay(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
     '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';

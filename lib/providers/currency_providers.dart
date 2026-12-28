@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/exchange_rate.dart';
 import '../models/subscription.dart';
+import '../services/budget_service.dart';
 import '../services/currency_service.dart';
 import '../services/database_service.dart';
 import '../services/preferences_service.dart';
@@ -29,6 +31,7 @@ class DisplayCurrencyNotifier extends StateNotifier<String> {
   DisplayCurrencyNotifier(this._ref) : super(_savedCurrency()) {
     final detected = _detect();
     if (detected != null) {
+      _noteBudgetCurrency();
       state = detected;
       // Not while providers are being built.
       Future.microtask(() => _persist(detected, chosen: false));
@@ -67,17 +70,32 @@ class DisplayCurrencyNotifier extends StateNotifier<String> {
     }
   }
 
+  /// Budget limits from before they had a currency were typed in the display
+  /// currency: note it on them before that changes.
+  void _noteBudgetCurrency() {
+    try {
+      final budget = BudgetService().getSettings();
+      if (budget.currency == null && budget.hasAnyLimit) {
+        BudgetService().saveSettings(budget.copyWith(currency: state));
+      }
+    } catch (e) {
+      debugPrint('Budget currency not noted: $e');
+    }
+  }
+
   /// Follow the subscriptions the first sync brought in, unless the user
   /// picked a currency.
   void detectFromSubscriptions() {
     final detected = _detect();
     if (detected == null) return;
+    _noteBudgetCurrency();
     state = detected;
     _persist(detected, chosen: false);
   }
 
   /// The user picked [currency].
   void setCurrency(String currency) {
+    _noteBudgetCurrency();
     state = currency;
     _persist(currency, chosen: true);
   }
@@ -145,18 +163,31 @@ final conversionUnavailableProvider = Provider<bool>((ref) {
   final rates = ref.watch(exchangeRatesProvider).value;
   final service = ref.read(currencyServiceProvider);
 
-  return subscriptions.any(
-    (sub) =>
-        !sub.isArchived &&
-        sub.deletedAt == null &&
-        sub.currency != displayCurrency &&
+  // Archived ones still count towards this month and the open card statement
+  // for a while.
+  final recently = clock.now().subtract(const Duration(days: 62));
+  final counted = [
+    ...subscriptions.where((s) => !s.isArchived && s.deletedAt == null),
+    ...ref
+        .watch(datedArchivedProvider)
+        .where((s) => s.archivedAt!.isAfter(recently)),
+  ];
+  final currencies = {
+    for (final sub in counted) ...{
+      sub.currency,
+      for (final change in sub.priceHistory ?? const <Map<String, dynamic>>[])
+        if (change['currency'] case final String currency) currency,
+    },
+  };
+  return currencies.any(
+    (currency) =>
         service.convertOrNull(
-              amount: 1,
-              from: sub.currency,
-              to: displayCurrency,
-              rates: rates,
-            ) ==
-            null,
+          amount: 1,
+          from: currency,
+          to: displayCurrency,
+          rates: rates,
+        ) ==
+        null,
   );
 });
 

@@ -38,30 +38,36 @@ class BudgetNotifier extends StateNotifier<BudgetSettings> {
   }
 
   /// Limits are typed in the display currency, and all of them share one:
-  /// bring the stored ones over before adding to them.
-  Future<void> _switchToDisplayCurrency() {
+  /// bring the stored ones over before adding to them. False when the
+  /// exchange rate for that is missing; nothing is changed then.
+  Future<bool> _switchToDisplayCurrency() async {
     final display = _ref.read(displayCurrencyProvider);
-    final (:settings, converted: _) = _inDisplayCurrency(
+    final (:settings, :converted) = _inDisplayCurrency(
       state,
       display: display,
       currencyService: _ref.read(currencyServiceProvider),
       rates: _ref.read(exchangeRatesProvider).value,
     );
-    return _budgetService.saveSettings(settings.copyWith(currency: display));
+    if (!converted && settings.hasAnyLimit) return false;
+    await _budgetService.saveSettings(settings.copyWith(currency: display));
+    return true;
   }
 
-  /// Update overall monthly budget ([amount] in the display currency)
-  Future<void> setOverallBudget(double? amount) async {
-    await _switchToDisplayCurrency();
+  /// Update overall monthly budget ([amount] in the display currency; null
+  /// removes it). False when it couldn't be saved for want of exchange rates.
+  Future<bool> setOverallBudget(double? amount) async {
+    if (amount != null && !await _switchToDisplayCurrency()) return false;
     await _budgetService.setOverallBudget(amount);
     _loadSettings();
+    return true;
   }
 
-  /// Update category budget ([amount] in the display currency)
-  Future<void> setCategoryBudget(String categoryName, double? amount) async {
-    await _switchToDisplayCurrency();
+  /// Update category budget, like [setOverallBudget].
+  Future<bool> setCategoryBudget(String categoryName, double? amount) async {
+    if (amount != null && !await _switchToDisplayCurrency()) return false;
     await _budgetService.setCategoryBudget(categoryName, amount);
     _loadSettings();
+    return true;
   }
 
   /// Toggle budget alerts

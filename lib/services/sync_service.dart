@@ -82,9 +82,14 @@ class SyncService {
   final Set<String> _locallyDeletedIds = {};
   static const int _maxLocallyDeletedIds = 500;
 
+  /// Deleted here since the last merge began. What that merge read may still
+  /// list them.
+  final Set<String> _deletedDuringMerge = {};
+
   /// Record a locally-initiated delete, evicting the oldest tracked IDs if the
   /// set has grown past [_maxLocallyDeletedIds].
   void _markLocallyDeleted(String subId) {
+    _deletedDuringMerge.add(subId);
     _locallyDeletedIds.add(subId);
     while (_locallyDeletedIds.length > _maxLocallyDeletedIds) {
       _locallyDeletedIds.remove(_locallyDeletedIds.first);
@@ -180,7 +185,26 @@ class SyncService {
         await _db.updateSubscription(sub..ownerUid = uid);
       }
     }
+    // What this account changed before another one signed in here.
+    for (final op in SyncQueue().opsForUser(uid)) {
+      final kept = _keptData(op);
+      if (kept != null && _db.getSubscriptionById(op.subId) == null) {
+        await _db.addSubscription(kept);
+      }
+    }
     await _ledger.setDataOwner(uid);
+  }
+
+  /// The sub stored with [op], or null.
+  Subscription? _keptData(PendingSyncOp op) {
+    final data = op.data;
+    if (data == null) return null;
+    try {
+      return Subscription.fromJson(data);
+    } catch (e) {
+      debugPrint('Unreadable queued change (${op.subId}): $e');
+      return null;
+    }
   }
 
   void _runDeferredSplitSync() {
@@ -194,6 +218,8 @@ class SyncService {
   /// Merge remote data with local (last-write-wins on updatedAt)
   Future<void> _mergeRemoteData(String uid) async {
     final session = _session;
+    _deletedDuringMerge.clear();
+    var didWriteHive = false;
     // Before the read: a sub uploaded while it runs is missing from the
     // result, which must not look like a delete.
     final synced = _ledger.syncedIds(uid);
@@ -217,6 +243,7 @@ class SyncService {
       remoteIds.add(doc.id);
       // Deleted here, and still waiting to be deleted there.
       if (deleting.contains(doc.id)) continue;
+      if (_deletedDuringMerge.contains(doc.id)) continue;
       final remoteSub = _parse(doc);
       if (remoteSub == null) continue;
 
@@ -224,16 +251,27 @@ class SyncService {
       // window: hard-delete from remote and drop any local copy. This stops
       // long-dead subs from resurrecting onto other devices and keeps the
       // remote collection from accumulating tombstones forever.
-      if (remoteSub.deletedAt != null &&
-          remoteSub.deletedAt!.isBefore(purgeCutoff)) {
+      bool expired(Subscription? sub) =>
+          sub?.deletedAt != null && sub!.deletedAt!.isBefore(purgeCutoff);
+      if (expired(remoteSub)) {
+        if (!complete) continue;
+        // Checked again as it is deleted: another device may just have
+        // restored it.
         try {
-          await doc.reference.delete();
+          final purged = await _firestore.runTransaction((tx) async {
+            final now = await tx.get(doc.reference);
+            if (now.exists && !expired(_parse(now))) return false;
+            tx.delete(doc.reference);
+            return true;
+          }).timeout(const Duration(seconds: 10));
+          if (purged && expired(_db.getSubscriptionById(doc.id))) {
+            await _db.deleteSubscription(doc.id);
+            didWriteHive = true;
+          }
         } catch (e) {
           debugPrint('Expired soft-delete remote purge failed: $e');
         }
-        if (_db.getSubscriptionById(doc.id) != null) {
-          await _db.deleteSubscription(doc.id);
-        }
+        if (session != _session) return;
         continue;
       }
 
@@ -242,6 +280,7 @@ class SyncService {
       if (localSub == null) {
         // Remote-only: save locally
         await _db.addSubscription(remoteSub);
+        didWriteHive = true;
       } else {
         // Both exist: keep the newer one
         final remoteUpdated = remoteSub.updatedAt ?? remoteSub.createdAt;
@@ -249,6 +288,7 @@ class SyncService {
 
         if (remoteUpdated.isAfter(localUpdated)) {
           await _db.updateSubscription(remoteSub);
+          didWriteHive = true;
         } else if (localUpdated.isAfter(remoteUpdated)) {
           // Push local to remote
           await pushSubscription(uid, localSub);
@@ -257,8 +297,12 @@ class SyncService {
       if (session != _session) return;
     }
 
-    for (final sub in _db.getAllSubscriptions()) {
-      if (remoteIds.contains(sub.id)) continue;
+    // By id: uploading takes a while, and a sub may be changed or deleted
+    // before its turn comes.
+    final localIds = [for (final sub in _db.getAllSubscriptions()) sub.id];
+    for (final id in localIds) {
+      final sub = _db.getSubscriptionById(id);
+      if (sub == null || remoteIds.contains(id)) continue;
       final wasSynced = synced.contains(sub.id);
       if (!complete) {
         // Can't tell what the account has: try again when online.
@@ -269,6 +313,7 @@ class SyncService {
       } else if (wasSynced) {
         // Permanently deleted on another device while this one was closed.
         await _db.deleteSubscription(sub.id);
+        didWriteHive = true;
       } else {
         // Not in the account, so no split of it can stand (one that a
         // restored backup still lists).
@@ -285,6 +330,7 @@ class SyncService {
       await _ledger.removeSynced(uid, synced.difference(remoteIds));
       await _ledger.addSynced(uid, remoteIds);
     }
+    if (didWriteHive) remoteDataChangeTicker.value++;
     await _hideEndedSplits(uid);
   }
 
@@ -365,6 +411,10 @@ class SyncService {
       (snapshot) {
         if (session != _session) return;
         var didWriteHive = false;
+        final deleting = {
+          for (final op in SyncQueue().opsForUser(uid))
+            if (op.op == SyncQueue.opDelete) op.subId,
+        };
         final onServer = <String>{};
         final gone = <String>{};
         for (final change in snapshot.docChanges) {
@@ -376,7 +426,7 @@ class SyncService {
                 onServer.add(change.doc.id);
               }
               final remoteSub = _parse(change.doc);
-              if (remoteSub != null) {
+              if (remoteSub != null && !deleting.contains(change.doc.id)) {
                 final localSub = _db.getSubscriptionById(change.doc.id);
                 final remoteUpdated =
                     remoteSub.updatedAt ?? remoteSub.createdAt;
@@ -437,9 +487,19 @@ class SyncService {
   ///
   /// On failure (usually offline) the push is queued in [SyncQueue] and
   /// replayed by [drainPendingOps] once Firestore is reachable again.
-  Future<void> pushSubscription(String uid, Subscription sub) async {
+  ///
+  /// [endsSplit] when members were taken off the split here; see
+  /// [_pushToRemote].
+  Future<void> pushSubscription(
+    String uid,
+    Subscription sub, {
+    bool endsSplit = false,
+  }) async {
+    final waiting = SyncQueue().opFor(uid, sub.id);
     try {
-      await _pushToRemote(uid, sub);
+      await _pushToRemote(uid, sub, endsSplit: endsSplit);
+      // Replaces whatever was waiting for this sub.
+      if (waiting != null) await SyncQueue().remove(waiting);
       if (syncStatus.value == SyncStatus.offline) {
         syncStatus.value = SyncStatus.synced;
       }
@@ -448,7 +508,12 @@ class SyncService {
     } catch (e) {
       debugPrint('Push subscription error: $e');
       _handleSyncError(e);
-      await SyncQueue().enqueuePush(uid, sub.id);
+      await SyncQueue().enqueuePush(
+        uid,
+        sub.id,
+        // Another account signed in meanwhile: the local copy is gone.
+        data: _currentUid != null && _currentUid != uid ? sub.toJson() : null,
+      );
       _scheduleDrainRetry(uid);
     }
   }
@@ -457,11 +522,18 @@ class SyncService {
   /// another device later on, or its permanent deletion. That then replaces
   /// the local copy instead.
   ///
+  /// Who shares a sub is decided in the account, by the split service: a
+  /// device that hasn't heard of a change there must not undo it, so the
+  /// account's split is kept unless [endsSplit].
+  ///
   /// A transaction, as it fails offline. A plain write would sit in
   /// Firestore's own queue and overwrite newer data later, unchecked.
-  Future<void> _pushToRemote(String uid, Subscription sub) async {
+  Future<void> _pushToRemote(
+    String uid,
+    Subscription sub, {
+    bool endsSplit = false,
+  }) async {
     sub.ownerUid ??= uid;
-    final json = sub.toJson();
     final updated = sub.updatedAt ?? sub.createdAt;
     final wasSynced = _ledger.syncedIds(uid).contains(sub.id);
     final ref = _firestore
@@ -476,10 +548,23 @@ class SyncService {
       if (!doc.exists && wasSynced) return (deleted: true, sub: null);
       final remote = doc.exists ? _parse(doc) : null;
       if (remote != null &&
-          (remote.updatedAt ?? remote.createdAt).isAfter(updated)) {
+          ((remote.updatedAt ?? remote.createdAt).isAfter(updated) ||
+              isCopyAtShare(sub, remote))) {
         return (deleted: false, sub: remote);
       }
-      tx.set(ref, json, SetOptions(merge: true));
+      if (remote != null &&
+          !endsSplit &&
+          !sameSplit(sub.splitWith, remote.splitWith)) {
+        final merged = sub.copyWith(
+          splitWith: remote.splitWith,
+          clearSplitWith: remote.splitWith == null,
+          splitMadeVisible: remote.splitMadeVisible,
+          householdVisible: remote.householdVisible,
+        );
+        tx.set(ref, merged.toJson(), SetOptions(merge: true));
+        return (deleted: false, sub: merged);
+      }
+      tx.set(ref, sub.toJson(), SetOptions(merge: true));
       return null;
     }).timeout(const Duration(seconds: 10));
 
@@ -528,6 +613,42 @@ class SyncService {
         .delete()
         .timeout(const Duration(seconds: 10));
     await _ledger.removeSynced(uid, [subId]);
+  }
+
+  /// Copy what only the cloud has to this device, before [deleteCloudData]:
+  /// if the deletion fails halfway, everything can be uploaded again.
+  Future<void> importCloudData(String uid) async {
+    const limit = Duration(seconds: 15);
+    const server = GetOptions(source: Source.server);
+    final user = _firestore.collection('users').doc(uid);
+    final subs = await user.collection('subscriptions').get(server).timeout(limit);
+    final categories =
+        await user.collection('categories').get(server).timeout(limit);
+
+    final deleting = {
+      for (final op in SyncQueue().opsForUser(uid))
+        if (op.op == SyncQueue.opDelete) op.subId,
+    };
+    for (final doc in subs.docs) {
+      final remote = deleting.contains(doc.id) ? null : _parse(doc);
+      if (remote == null) continue;
+      final local = _db.getSubscriptionById(doc.id);
+      if (local == null ||
+          (remote.updatedAt ?? remote.createdAt)
+              .isAfter(local.updatedAt ?? local.createdAt)) {
+        await _db.addSubscription(remote);
+      }
+    }
+    final service = CustomCategoryService();
+    final known = {
+      for (final category in service.getAllCustomCategories()) category.id,
+    };
+    for (final doc in categories.docs) {
+      final category = parseCategoryDoc(doc.id, doc.data()).category;
+      if (category != null && !known.contains(category.id)) {
+        await service.putFromSync(category);
+      }
+    }
   }
 
   /// Delete everything [uid] has in the cloud except the profile: subs,
@@ -620,7 +741,8 @@ class SyncService {
     remoteDataChangeTicker.value++;
   }
 
-  bool _draining = false;
+  /// The session whose queue is being replayed, or null.
+  int? _drainingSession;
   Timer? _drainRetryTimer;
 
   /// Keep retrying the drain while ops sit queued. The remote listener's
@@ -629,6 +751,8 @@ class SyncService {
   /// so without this the queue — and the "offline" status — stick around
   /// until the next app launch or manual sync.
   void _scheduleDrainRetry(String uid) {
+    // Left over from an account that has signed out.
+    if (_currentUid != null && _currentUid != uid) return;
     _drainRetryTimer?.cancel();
     _drainRetryTimer =
         Timer(const Duration(seconds: 45), () => drainPendingOps(uid));
@@ -647,11 +771,13 @@ class SyncService {
   /// first server-confirmed snapshot after reconnect).
   Future<void> drainPendingOps(String uid) async {
     final queue = SyncQueue();
-    if (_draining || queue.isEmpty) return;
-    _draining = true;
+    final session = _session;
+    if (_drainingSession == session || queue.isEmpty) return;
+    _drainingSession = session;
     try {
-      await queue.purgeStale();
       for (final op in queue.opsForUser(uid)) {
+        // The local data may be another account's by now.
+        if (session != _session) return;
         try {
           if (op.op == SyncQueue.opDelete) {
             // Re-mark: the original mark may have been evicted from the
@@ -659,9 +785,14 @@ class SyncService {
             _markLocallyDeleted(op.subId);
             await _deleteFromRemote(uid, op.subId);
           } else {
-            final kept = op.data;
-            final sub = _db.getSubscriptionById(op.subId) ??
-                (kept == null ? null : Subscription.fromJson(kept));
+            final kept = _keptData(op);
+            final local = _db.getSubscriptionById(op.subId);
+            final sub = local == null ||
+                    kept != null &&
+                        (kept.updatedAt ?? kept.createdAt)
+                            .isAfter(local.updatedAt ?? local.createdAt)
+                ? kept
+                : local;
             if (sub != null) {
               await _pushToRemote(uid, sub);
             }
@@ -669,17 +800,19 @@ class SyncService {
           await queue.remove(op);
         } catch (e) {
           debugPrint('Drain pending op failed (${op.op} ${op.subId}): $e');
+          if (session != _session) return;
           _handleSyncError(e);
           _scheduleDrainRetry(uid);
           return;
         }
       }
+      if (session != _session) return;
       _drainRetryTimer?.cancel();
       if (syncStatus.value == SyncStatus.offline) {
         syncStatus.value = SyncStatus.synced;
       }
     } finally {
-      _draining = false;
+      if (_drainingSession == session) _drainingSession = null;
     }
   }
 
@@ -906,7 +1039,7 @@ class SyncService {
         await deleteRemoteSubscription(uid, id);
       }
       for (final sub in plan.updateOwn) {
-        await pushSubscription(uid, sub);
+        await pushSubscription(uid, sub, endsSplit: true);
       }
     } catch (e) {
       debugPrint('Split sync error: $e');

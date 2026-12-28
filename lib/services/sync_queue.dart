@@ -73,23 +73,29 @@ class SyncQueue {
   /// forever must not grow storage unbounded).
   static const int maxOps = 500;
 
-  /// Ops older than this are dropped by [purgeStale] — they refer to local
-  /// state that has since aged past the Recently Deleted window anyway.
-  static const Duration staleAfter = Duration(days: 30);
-
   bool get isEmpty => _box.isEmpty;
 
   int get length => _box.length;
 
-  /// Queue a push of the sub's current local state.
-  Future<void> enqueuePush(String uid, String subId) =>
-      _enqueue(uid, subId, opPush);
+  /// Queue a push of the sub's current local state, or of [data] when there
+  /// is no local copy any more.
+  Future<void> enqueuePush(
+    String uid,
+    String subId, {
+    Map<String, dynamic>? data,
+  }) =>
+      _enqueue(uid, subId, opPush, data: data);
 
   /// Queue a remote hard-delete.
   Future<void> enqueueDelete(String uid, String subId) =>
       _enqueue(uid, subId, opDelete);
 
-  Future<void> _enqueue(String uid, String subId, String op) async {
+  Future<void> _enqueue(
+    String uid,
+    String subId,
+    String op, {
+    Map<String, dynamic>? data,
+  }) async {
     // Before 1.1.0 the key was the subscription id alone.
     final old = _box.get(subId);
     if (old is Map && old['uid'] == uid) await _box.delete(subId);
@@ -98,10 +104,15 @@ class SyncQueue {
       'subId': subId,
       'op': op,
       'queuedAt': _clock().toIso8601String(),
+      if (data != null) 'data': data,
     });
-    while (_box.length > maxOps) {
-      final oldest = _allOps().first;
-      await _box.delete(oldest.key);
+    if (_box.length <= maxOps) return;
+    // A push without data only says "upload the local copy", which the next
+    // full sync finds out by itself. Deletes and the only copy of someone's
+    // change have nothing else to go by, so those stay.
+    final spare = _allOps().where((op) => op.op == opPush && op.data == null);
+    for (final op in spare.take(_box.length - maxOps).toList()) {
+      await _box.delete(op.key);
     }
   }
 
@@ -143,15 +154,16 @@ class SyncQueue {
     }
   }
 
-  /// Drop ops older than [staleAfter], regardless of uid.
-  Future<void> purgeStale() async {
-    final cutoff = _clock().subtract(staleAfter);
-    final staleIds = _allOps()
-        .where((op) => op.queuedAt.isBefore(cutoff))
-        .map((op) => op.key)
-        .toList();
-    for (final id in staleIds) {
-      await _box.delete(id);
+  /// The op waiting for [subId], or null.
+  PendingSyncOp? opFor(String uid, String subId) =>
+      opsForUser(uid).where((op) => op.subId == subId).lastOrNull;
+
+  /// Forget the permanent deletes waiting for [subIds]: they were restored.
+  Future<void> cancelDeletes(String uid, Set<String> subIds) async {
+    for (final op in opsForUser(uid)) {
+      if (op.op == opDelete && subIds.contains(op.subId)) {
+        await _box.delete(op.key);
+      }
     }
   }
 

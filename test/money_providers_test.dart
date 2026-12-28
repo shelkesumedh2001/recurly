@@ -207,6 +207,25 @@ void main() {
       expect(c.read(shouldShowBudgetAlertProvider), isTrue);
       c.read(displayCurrencyProvider.notifier).setCurrency('INR');
       expect(c.read(shouldShowBudgetAlertProvider), isFalse);
+
+      // Nor is a new limit mixed in with those that can't be converted.
+      final budget = c.read(budgetSettingsProvider.notifier);
+      expect(await budget.setCategoryBudget('Music', 300), isFalse);
+      final saved = BudgetService().getSettings();
+      expect((saved.currency, saved.overallMonthlyBudget), ('USD', 100));
+    });
+
+    test('limits from before 1.1.0 keep the currency they were typed in',
+        () async {
+      await PreferencesService()
+          .updatePreferences(AppPreferences(displayCurrency: 'EUR'));
+      await BudgetService()
+          .saveSettings(BudgetSettings(overallMonthlyBudget: 100));
+      await DatabaseService().addSubscription(sub('a', currency: 'INR'));
+      // The display currency follows the subscriptions first.
+      expect(container().read(displayCurrencyProvider), 'INR');
+      expect(BudgetService().getSettings().currency, 'EUR');
+      await pumpEventQueue();
     });
   });
 

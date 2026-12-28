@@ -262,20 +262,37 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
     );
   }
 
-  void _saveBudget() {
+  /// Report the result of saving a limit.
+  void _showSaved(bool saved) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved
+              ? 'Budget updated'
+              : 'Not saved: exchange rates are needed to convert your other '
+                  'limits. Connect to the internet and try again.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _saveBudget() async {
     final text = _overallBudgetController.text.trim();
     if (text.isEmpty) {
-      ref.read(budgetSettingsProvider.notifier).setOverallBudget(null);
+      await ref.read(budgetSettingsProvider.notifier).setOverallBudget(null);
     } else {
       final amount = double.tryParse(text);
       if (amount != null && amount > 0) {
-        ref.read(budgetSettingsProvider.notifier).setOverallBudget(amount);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Budget updated')),
-        );
+        FocusScope.of(context).unfocus();
+        final saved = await ref
+            .read(budgetSettingsProvider.notifier)
+            .setOverallBudget(amount);
+        _showSaved(saved);
+        return;
       }
     }
-    FocusScope.of(context).unfocus();
+    if (mounted) FocusScope.of(context).unfocus();
   }
 
   Widget _buildStatusCard(
@@ -483,13 +500,13 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () {
+            onPressed: () async {
               final amount = double.tryParse(controller.text.trim());
-              ref.read(budgetSettingsProvider.notifier).setCategoryBudget(
-                    category.name,
-                    amount,
-                  );
               Navigator.pop(context);
+              final saved = await ref
+                  .read(budgetSettingsProvider.notifier)
+                  .setCategoryBudget(category.name, amount);
+              if (!saved) _showSaved(false);
             },
             child: const Text('Save'),
           ),

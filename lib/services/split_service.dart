@@ -70,44 +70,57 @@ class SplitService {
     required String subId,
     required Map<String, double> shares,
   }) async {
-    final sub = _db.getSubscriptionById(subId);
-    if (sub == null) throw Exception('Subscription not found');
-    final plan = planSplitChange(sub.splitWith, shares);
+    final local = _db.getSubscriptionById(subId);
+    if (local == null) throw Exception('Subscription not found');
+    final wasSynced = AccountLedger().syncedIds(ownerUid).contains(subId);
+    final users = _firestore.collection('users');
+    final ref = users.doc(ownerUid).collection('subscriptions').doc(subId);
     final now = DateTime.now();
 
-    // Owner's doc first: the proposal is useless if the member can't read
-    // the (now visible) sub when accepting.
-    final updatedSub = sub.copyWith(
-      splitWith: plan.entries,
-      householdVisible: true,
-      // Hidden until now: goes back to hidden when the split ends.
-      splitMadeVisible: sub.splitMadeVisible || !sub.householdVisible,
-      updatedAt: now,
-    );
-    await _db.updateSubscription(updatedSub);
-    await _timed(_firestore
-        .collection('users')
-        .doc(ownerUid)
-        .collection('subscriptions')
-        .doc(subId)
-        .set(updatedSub.toJson(), SetOptions(merge: true)),);
-
-    for (final partnerUid in plan.propose) {
-      final proposal = buildProposal(
-        sub,
+    // The sub and the proposals together: a proposal is useless while the
+    // member can't read the sub, and a sub shouldn't become visible without
+    // one. Fails offline instead of being sent, out of date, later.
+    final (updated, removed) =
+        await _timed(_firestore.runTransaction((tx) async {
+      final data = (await tx.get(ref)).data();
+      if (data == null && wasSynced) {
+        throw Exception('It was deleted on another device');
+      }
+      final remote = data == null ? null : Subscription.fromJson(data);
+      final sub = remote != null &&
+              (remote.updatedAt ?? remote.createdAt)
+                  .isAfter(local.updatedAt ?? local.createdAt)
+          ? remote
+          : local;
+      final current = remote ?? local;
+      final plan = planSplitChange(current.splitWith, shares);
+      final updated = sub.copyWith(
         ownerUid: ownerUid,
-        partnerUid: partnerUid,
-        sharePercent: shares[partnerUid]!,
-        now: now,
+        splitWith: plan.entries,
+        householdVisible: true,
+        // Hidden until now: goes back to hidden when the split ends.
+        splitMadeVisible: current.splitMadeVisible || !sub.householdVisible,
+        updatedAt: now,
       );
-      await _timed(_firestore
-          .collection('users')
-          .doc(partnerUid)
-          .collection('split_proposals')
-          .doc(subId)
-          .set(proposal.toJson()),);
-    }
-    for (final partnerUid in plan.removed) {
+      tx.set(ref, updated.toJson(), SetOptions(merge: true));
+      for (final partnerUid in plan.propose) {
+        tx.set(
+          users.doc(partnerUid).collection('split_proposals').doc(subId),
+          buildProposal(
+            updated,
+            ownerUid: ownerUid,
+            partnerUid: partnerUid,
+            sharePercent: shares[partnerUid]!,
+            now: now,
+          ).toJson(),
+        );
+      }
+      return (updated, plan.removed);
+    }),);
+
+    await _db.updateSubscription(updated);
+    await AccountLedger().addSynced(ownerUid, [subId]);
+    for (final partnerUid in removed) {
       await _dropMember(partnerUid, subId);
     }
   }
@@ -213,38 +226,67 @@ class SplitService {
     required String partnerUid,
     required SplitProposal proposal,
   }) async {
-    // Delete proposal
-    await _timed(_firestore
-        .collection('users')
-        .doc(partnerUid)
-        .collection('split_proposals')
-        .doc(proposal.subId)
-        .delete(),);
+    await _leaveSplit(
+      partnerUid,
+      ownerUid: proposal.ownerUid,
+      subId: proposal.subId,
+    );
+  }
 
-    // Remove splitWith from owner's subscription
-    final ownerSubRef = _firestore
-        .collection('users')
-        .doc(proposal.ownerUid)
-        .collection('subscriptions')
-        .doc(proposal.subId);
+  /// Decline every split others offer [uid], and leave those accepted.
+  Future<void> leaveAllSplits(String uid) async {
+    const server = GetOptions(source: Source.server);
+    final me = _firestore.collection('users').doc(uid);
+    final docs = [
+      ...(await _timed(me.collection('split_proposals').get(server))).docs,
+      ...(await _timed(me.collection('subscriptions').get(server))).docs,
+    ];
+    final ownerOf = {
+      for (final doc in docs)
+        if (doc.data()['ownerUid'] case final String owner when owner != uid)
+          doc.id: owner,
+    };
+    for (final MapEntry(key: subId, value: owner) in ownerOf.entries) {
+      await _leaveSplit(uid, ownerUid: owner, subId: subId);
+    }
+  }
+
+  /// Take [partnerUid] off the owner's split, and drop the proposal.
+  Future<void> _leaveSplit(
+    String partnerUid, {
+    required String ownerUid,
+    required String subId,
+  }) async {
+    final users = _firestore.collection('users');
+    final proposalRef =
+        users.doc(partnerUid).collection('split_proposals').doc(subId);
+    final ownerSubRef =
+        users.doc(ownerUid).collection('subscriptions').doc(subId);
 
     try {
-      final ownerSubDoc = await _timed(ownerSubRef.get());
-      if (!ownerSubDoc.exists) return;
-      final before = (ownerSubDoc.data()!['splitWith'] as List<dynamic>?) ??
-          const <dynamic>[];
-      final splitWith =
-          before.where((e) => (e as Map)['uid'] != partnerUid).toList();
-      if (splitWith.length == before.length) return;
-      // updatedAt: the owner's listener is last-write-wins on it; without
-      // the bump the decline never reaches the owner's device.
-      await _timed(ownerSubRef.update({
-        'splitWith': splitWith.isEmpty ? FieldValue.delete() : splitWith,
-        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+      // One transaction: someone else may accept or decline right now, and
+      // the list is written as a whole.
+      await _timed(_firestore.runTransaction((tx) async {
+        final before =
+            (await tx.get(ownerSubRef)).data()?['splitWith'] as List<dynamic>?;
+        final splitWith = [
+          for (final e in before ?? const <dynamic>[])
+            if ((e as Map)['uid'] != partnerUid) e,
+        ];
+        if (before != null && splitWith.length < before.length) {
+          // updatedAt: the owner's listener is last-write-wins on it; without
+          // the bump the decline never reaches the owner's device.
+          tx.update(ownerSubRef, {
+            'splitWith': splitWith.isEmpty ? FieldValue.delete() : splitWith,
+            'updatedAt': DateTime.now().toUtc().toIso8601String(),
+          });
+        }
+        tx.delete(proposalRef);
       }),);
     } on FirebaseException catch (e) {
-      // The owner deleted the sub or stopped sharing it: nothing to decline.
       if (e.code != 'permission-denied') rethrow;
+      // The owner deleted the sub or stopped sharing it: nothing to leave.
+      await _timed(proposalRef.delete());
     }
   }
 
@@ -265,22 +307,23 @@ class SplitService {
     };
 
     final now = DateTime.now();
-    final ownerSubDoc = await _timed(ownerSubRef.get());
-    if (ownerSubDoc.exists) {
-      final data = ownerSubDoc.data()!;
-      for (final e in (data['splitWith'] as List<dynamic>?) ?? const []) {
-        final uid = (e as Map)['uid'];
-        if (uid is String) members.add(uid);
-      }
-      await _timed(ownerSubRef.update({
+    final named = await _timed(_firestore.runTransaction((tx) async {
+      final data = (await tx.get(ownerSubRef)).data();
+      if (data == null) return const <String>[];
+      tx.update(ownerSubRef, {
         'splitWith': FieldValue.delete(),
         if (data['splitMadeVisible'] == true) ...{
           'householdVisible': false,
           'splitMadeVisible': false,
         },
         'updatedAt': now.toUtc().toIso8601String(),
-      }),);
-    }
+      });
+      return [
+        for (final e in (data['splitWith'] as List<dynamic>?) ?? const [])
+          if ((e as Map)['uid'] case final String uid) uid,
+      ];
+    }),);
+    members.addAll(named);
 
     for (final uid in members) {
       await _dropMember(uid, subId);

@@ -49,12 +49,12 @@ void main() {
       expect(result, DateTime(2025, 7, 15));
     });
 
-    test('preserves hour/minute on ordinary case', () {
+    test('gives calendar days, without the time', () {
       final result = addOneCycle(
         BillingCycle.monthly,
         DateTime(2025, 6, 15, 9, 30),
       );
-      expect(result, DateTime(2025, 7, 15, 9, 30));
+      expect(result, DateTime(2025, 7, 15));
     });
   });
 
@@ -118,13 +118,13 @@ void main() {
       expect(result, DateTime(2025, 3, 2));
     });
 
-    test('preserves hour/minute on calendar-day add', () {
+    test('gives calendar days, without the time', () {
       final result = addOneCycle(
         BillingCycle.custom,
         DateTime(2025, 6, 15, 9, 30),
         customDays: 21,
       );
-      expect(result, DateTime(2025, 7, 6, 9, 30));
+      expect(result, DateTime(2025, 7, 6));
     });
 
     test('non-positive customDays falls back to 30 (never a zero step)', () {
@@ -215,12 +215,12 @@ void main() {
       expect(result, DateTime(2026, 1, 1));
     });
 
-    test('preserves hour/minute', () {
+    test('gives calendar days, without the time', () {
       final result = subtractOneCycle(
         BillingCycle.monthly,
         DateTime(2026, 2, 15, 9, 30),
       );
-      expect(result, DateTime(2026, 1, 15, 9, 30));
+      expect(result, DateTime(2026, 1, 15));
     });
 
     test('round-trips with addOneCycle on dates that do not clamp', () {

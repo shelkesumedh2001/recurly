@@ -42,8 +42,9 @@ class ExportService {
       case 'INR':
         return 'INR ';
       case 'JPY':
-      case 'CNY':
         return 'JPY ';
+      case 'CNY':
+        return 'CNY ';
       case 'KRW':
         return 'KRW ';
       case 'CHF':

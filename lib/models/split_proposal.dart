@@ -53,6 +53,7 @@ class SplitProposal {
   /// Whether accepting [other] costs the member the same as this one.
   bool sameTermsAs(SplitProposal other) =>
       currency == other.currency &&
+      afterTrial == other.afterTrial &&
       (totalPrice - other.totalPrice).abs() < 0.005 &&
       (partnerSharePercent - other.partnerSharePercent).abs() < 1e-9;
 

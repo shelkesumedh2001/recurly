@@ -14,6 +14,50 @@ import 'package:monthglass/services/sync_queue.dart';
 import 'package:monthglass/services/sync_service.dart';
 import 'package:monthglass/utils/split_copies.dart';
 
+/// [_real], where uploading fails: always, or only the first time.
+// ignore: avoid_implementing_value_types
+class _NoUploads implements FirebaseFirestore {
+  _NoUploads(this._real);
+
+  final FirebaseFirestore _real;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _real.collection(path);
+
+  @override
+  WriteBatch batch() => _real.batch();
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async =>
+      throw FirebaseException(plugin: 'firestore', code: 'unavailable');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      super.noSuchMethod(invocation);
+}
+
+class _FailFirstUpload extends _NoUploads {
+  _FailFirstUpload(super.real);
+
+  bool _failed = false;
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async {
+    if (_failed) return _real.runTransaction(transactionHandler);
+    _failed = true;
+    throw FirebaseException(plugin: 'firestore', code: 'unavailable');
+  }
+}
+
 /// Whose data is whose: switching accounts on one device, deletes made on
 /// another device, deleting the account, and splits between two people.
 void main() {
@@ -110,6 +154,18 @@ void main() {
       expect(original['splitWith'], isNotEmpty);
     });
 
+    test('also when the copy was left there by an older version', () async {
+      await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
+      // Nothing notes whose data this is.
+      await subs.put(
+        'gym',
+        sub('gym', owner: a, price: 50, updatedAt: DateTime(2026, 12, 9)),
+      );
+      await signIn(a);
+      expect(subs.get('gym')!.price, 100);
+      expect((await cloud(a).doc('gym').get()).data()!['price'], 100);
+    });
+
     test("one account's subs don't end up in the other's cloud", () async {
       await signIn(a);
       await subs.put('mine', sub('mine', owner: a));
@@ -131,6 +187,28 @@ void main() {
       expect((await cloud(a).doc('offline').get()).exists, isTrue);
       expect(subs.get('offline'), isNotNull);
       expect(SyncQueue().isEmpty, isTrue);
+    });
+
+    test('a kept change wins over the older version in the cloud', () async {
+      await cloud(a).doc('s').set(sub('s', owner: a, price: 1).toJson());
+      await signIn(a);
+      await signOut();
+      await subs.put(
+        's',
+        sub('s', owner: a, price: 2, updatedAt: DateTime(2026, 12, 8)),
+      );
+      await SyncQueue().enqueuePush(a, 's');
+      await signIn(b);
+      expect(subs.isEmpty, isTrue);
+      await signOut();
+
+      // The first upload fails: the merge must not lose it either.
+      SyncService.debugFirestoreOverride = _FailFirstUpload(fs);
+      await signIn(a);
+      expect(subs.get('s')!.price, 2);
+      await SyncService().forceSync(a);
+      expect(subs.get('s')!.price, 2);
+      expect((await cloud(a).doc('s').get()).data()!['price'], 2);
     });
 
     test('what was added without an account goes to the one signing in',
@@ -200,6 +278,36 @@ void main() {
     });
   });
 
+  test('a permanent delete that could not be sent yet stays deleted', () async {
+    await cloud(a).doc('s').set(sub('s', owner: a).toJson());
+    SyncService.debugFirestoreOverride = _NoUploads(fs);
+    await SyncQueue().enqueuePush(a, 'first');
+    await subs.put('first', sub('first', owner: a));
+    await SyncQueue().enqueueDelete(a, 's');
+    await signIn(a);
+    expect(subs.get('s'), isNull);
+  });
+
+  test('a sub deleted while others upload is not put back', () async {
+    for (var i = 0; i < 4; i++) {
+      await subs.put('s$i', sub('s$i', owner: a));
+    }
+    final signingIn = SyncService().initialize(a);
+    await subs.delete('s3');
+    await signingIn;
+    expect(subs.get('s3'), isNull);
+  });
+
+  test('a restored sub is not deleted by an old waiting delete', () async {
+    await SyncQueue().enqueueDelete(a, 's');
+    final restored = sub('s', owner: a);
+    await subs.put('s', restored);
+    await SyncService().pushSubscription(a, restored);
+    await pumpEventQueue();
+    expect(SyncQueue().isEmpty, isTrue);
+    expect((await cloud(a).doc('s').get()).exists, isTrue);
+  });
+
   test('an older change does not overwrite a newer one', () async {
     await cloud(a).doc('s').set(
           sub('s', owner: a, price: 7, updatedAt: DateTime(2026, 12, 5)).toJson(),
@@ -225,6 +333,12 @@ void main() {
     await signIn(a);
     expect(subs.keys, ['ok']);
     expect((await cloud(a).doc('bad').get()).exists, isTrue);
+  });
+
+  test('what only the cloud has is copied here before it is deleted', () async {
+    await cloud(a).doc('far').set(sub('far', owner: a).toJson());
+    await SyncService().importCloudData(a);
+    expect(subs.get('far'), isNotNull);
   });
 
   test('deleting the account clears the cloud and keeps the local data',
@@ -303,6 +417,67 @@ void main() {
 
       await SplitService().acceptSplit(partnerUid: b, proposal: offer);
       expect(subs.get('gym')!.price, 150);
+    });
+
+    test('an ended trial has to be accepted again', () async {
+      await cloud(a)
+          .doc('gym')
+          .set(sub('gym', owner: a, split: half(b, accepted: false)).toJson());
+      final shown = SplitProposal(
+        subId: 'gym',
+        ownerUid: a,
+        partnerUid: b,
+        subscriptionName: 'gym',
+        totalPrice: 100,
+        afterTrial: true,
+        partnerSharePercent: 50,
+        createdAt: DateTime(2026, 12),
+      );
+      await expectLater(
+        SplitService().acceptSplit(partnerUid: b, proposal: shown),
+        throwsA(isA<SplitNotAccepted>()),
+      );
+    });
+
+    test('an edit made elsewhere does not bring an ended split back', () async {
+      // This device still lists the split that ended in the account.
+      await cloud(a).doc('gym').set(sub('gym', owner: a, visible: false).toJson());
+      final edited = sub(
+        'gym',
+        owner: a,
+        price: 120,
+        updatedAt: DateTime(2026, 12, 9),
+        split: half(b),
+        splitMadeVisible: true,
+      );
+      await subs.put('gym', edited);
+      await SyncService().pushSubscription(a, edited);
+      final doc = (await cloud(a).doc('gym').get()).data()!;
+      expect((doc['price'], doc['splitWith']), (120, null));
+      expect(doc['householdVisible'], isFalse);
+      expect(subs.get('gym')!.splitWith, isNull);
+    });
+
+    test('nor does it wipe a split made elsewhere', () async {
+      await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
+      final edited =
+          sub('gym', owner: a, price: 120, updatedAt: DateTime(2026, 12, 9));
+      await subs.put('gym', edited);
+      await SyncService().pushSubscription(a, edited);
+      final doc = (await cloud(a).doc('gym').get()).data()!;
+      expect((doc['price'], (doc['splitWith'] as List).length), (120, 1));
+      expect(subs.get('gym')!.splitWith, hasLength(1));
+    });
+
+    test('leaving all splits tells the owners', () async {
+      await cloud(a).doc('gym').set(
+            sub('gym', owner: a, split: [...half(b), ...half('uid-c')]).toJson(),
+          );
+      await cloud(b).doc('gym').set(sub('gym', owner: a, price: 50).toJson());
+      await cloud(b).doc('mine').set(sub('mine', owner: b).toJson());
+      await SplitService().leaveAllSplits(b);
+      final entries = (await cloud(a).doc('gym').get()).data()!['splitWith'];
+      expect((entries as List).single['uid'], 'uid-c');
     });
 
     test('a split the owner ended is no longer offered', () async {

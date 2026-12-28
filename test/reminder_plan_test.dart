@@ -57,7 +57,36 @@ void main() {
     bool hasToday(DateTime now) => plan(sub(), all, now)
         .any((r) => r.fireAt == DateTime(2026, 12, 14, 9));
     expect(hasToday(DateTime(2026, 12, 14, 8, 50)), isTrue);
-    expect(hasToday(DateTime(2026, 12, 14, 9, 10)), isFalse);
+    // Android may still be about to deliver it.
+    expect(hasToday(DateTime(2026, 12, 14, 9, 10)), isTrue);
+    expect(hasToday(DateTime(2026, 12, 14, 9, 40)), isFalse);
+  });
+
+  test('a reminder about to arrive shares its id with no other', () {
+    final reminders = plan(sub(), all, DateTime(2026, 12, 14, 9, 10));
+    expect({for (final r in reminders) r.id}.length, reminders.length);
+    final before = plan(sub(), all, DateTime(2026, 12, 14, 8, 50));
+    int idOf(List<Reminder> list) => list
+        .firstWhere((r) => r.fireAt == DateTime(2026, 12, 14, 9))
+        .id;
+    expect(idOf(reminders), idOf(before));
+  });
+
+  test('a bill every day still gets its reminders a week ahead', () {
+    final daily = sub(firstBill: DateTime(2026, 12))
+        .copyWith(billingCycle: BillingCycle.custom, customDays: 1);
+    final reminders = plan(
+      daily,
+      AppPreferences(
+        reminder7DaysEnabled: true,
+        reminder3DaysEnabled: false,
+        reminder1DayEnabled: false,
+        reminderOnDayEnabled: true,
+      ),
+      DateTime(2026, 12, 10, 12),
+    );
+    expect(reminders.where((r) => r.daysBefore == 7), hasLength(3));
+    expect(reminders.where((r) => r.daysBefore == 0), hasLength(3));
   });
 
   test('always the right number of calendar days before the bill', () {

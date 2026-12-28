@@ -121,6 +121,17 @@ void main() {
     expect(_bills(s), ['2027-01-10 Domain 15.00', '2028-01-10 Domain 15.00']);
   });
 
+  test('lists the next weekly bills beyond the schedule too', () {
+    final s = _schedule(
+      [_sub('Paper', 2, DateTime(2026, 6, 2), cycle: BillingCycle.weekly)],
+      DateTime(2026, 7, 2),
+    );
+    expect(
+      _bills(s),
+      containsAllInOrder(['2026-09-01 Paper 2.00', '2026-09-08 Paper 2.00']),
+    );
+  });
+
   test('counts my share, stops at the archive day, skips deleted', () {
     final s = _schedule(
       [

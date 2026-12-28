@@ -11,6 +11,7 @@ import 'package:monthglass/services/budget_service.dart';
 import 'package:monthglass/services/credit_card_service.dart';
 import 'package:monthglass/services/custom_category_service.dart';
 import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/services/sync_queue.dart';
 
 void main() {
   late Directory tempDir;
@@ -26,6 +27,9 @@ void main() {
     await CustomCategoryService().initialize();
     await CreditCardService().initialize();
     await BudgetService().initialize();
+    SyncQueue.debugSetInstance(
+      SyncQueue.withBox(await Hive.openBox<dynamic>('backup_test_queue')),
+    );
   });
 
   tearDownAll(() async {

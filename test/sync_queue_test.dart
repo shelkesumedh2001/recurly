@@ -99,18 +99,18 @@ void main() {
       expect(queue.isEmpty, isTrue);
     });
 
-    test('purgeStale drops ops older than 30 days, keeps fresh ones',
-        () async {
-      var now = DateTime(2026, 1, 1);
-      final queue = SyncQueue.withBox(box, clock: () => now);
-
-      await queue.enqueuePush('uidA', 'old');
-      now = DateTime(2026, 2, 15); // 45 days later
-      await queue.enqueuePush('uidA', 'fresh');
-
-      await queue.purgeStale();
-
-      expect(queue.opsForUser('uidA').map((o) => o.subId), ['fresh']);
+    test('the cap never drops deletes or the only copy of a change', () async {
+      final queue = SyncQueue.withBox(box);
+      await queue.enqueueDelete('uidA', 'deleted');
+      await queue.enqueuePush('uidA', 'kept', data: {'id': 'kept'});
+      for (var i = 0; i < SyncQueue.maxOps + 3; i++) {
+        await queue.enqueuePush('uidB', 'sub$i');
+      }
+      expect(
+        queue.opsForUser('uidA').map((o) => o.subId),
+        ['deleted', 'kept'],
+      );
+      expect(queue.length, SyncQueue.maxOps);
     });
 
     test('cap evicts oldest ops beyond maxOps', () async {

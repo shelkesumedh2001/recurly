@@ -21,6 +21,7 @@ import 'budget_service.dart';
 import 'credit_card_service.dart';
 import 'custom_category_service.dart';
 import 'database_service.dart';
+import 'sync_queue.dart';
 import 'sync_service.dart';
 
 /// What a restore actually imported, for the confirmation toast.
@@ -216,20 +217,16 @@ class BackupService {
     // on another device.
     final account = myUid ?? AccountLedger().dataOwner;
     if (account != null) {
-      await AccountLedger()
-          .removeSynced(account, plan.write.map((sub) => sub.id));
+      final ids = {for (final sub in plan.write) sub.id};
+      await AccountLedger().removeSynced(account, ids);
+      await SyncQueue().cancelDeletes(account, ids);
     }
 
     var subCount = 0;
     for (final sub in plan.write) {
       try {
-        // With a split this device knows nothing about, the account's own
-        // version decides: the split may have ended since the backup.
-        final keepsTime = (sub.splitWith?.isNotEmpty ?? false) &&
-            DatabaseService().getSubscriptionById(sub.id) == null;
-        await DatabaseService().updateSubscription(
-          keepsTime ? sub : sub.copyWith(updatedAt: now),
-        );
+        // Its split is brought in line with the account's at the next sync.
+        await DatabaseService().updateSubscription(sub.copyWith(updatedAt: now));
         subCount++;
       } catch (_) {
         skipped++;

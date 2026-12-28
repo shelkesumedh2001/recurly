@@ -843,8 +843,13 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
     if (picked != null) {
       setState(() {
         // Picker choice supersedes any chip tap; confirming the date that
-        // was already there changes nothing.
-        if (picked != _nextBillDate) _pickedChipDay = null;
+        // was already there changes nothing, and going back to the first one
+        // restores its billing day.
+        if (picked == _initialNextBillDate) {
+          _pickedChipDay = _initialChipDay;
+        } else if (picked != _nextBillDate) {
+          _pickedChipDay = null;
+        }
         _nextBillDate = picked;
       });
     }
@@ -914,7 +919,8 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
         // Detect price change and record history
         List<Map<String, dynamic>>? updatedPriceHistory = existing.priceHistory;
-        if (existing.price != newPrice) {
+        if (existing.price != newPrice ||
+            existing.currency != _selectedCurrency) {
           updatedPriceHistory = [
             ...?existing.priceHistory,
             {

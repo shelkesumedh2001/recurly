@@ -172,17 +172,11 @@ DateTime anchorForNextBill(
   return anchor;
 }
 
+// Bills are calendar days. A time of day would be carried along: where the
+// clocks change at midnight, a day starts at 01:00, and every later bill would
+// miss its own day in lookups by date.
 DateTime _addDays(DateTime date, int days) {
-  return DateTime(
-    date.year,
-    date.month,
-    date.day + days,
-    date.hour,
-    date.minute,
-    date.second,
-    date.millisecond,
-    date.microsecond,
-  );
+  return DateTime(date.year, date.month, date.day + days);
 }
 
 DateTime _addMonths(DateTime date, int months) {
@@ -196,14 +190,5 @@ DateTime _addMonths(DateTime date, int months) {
   final daysInTargetMonth = daysInMonth(targetYear, targetMonth);
   final clampedDay =
       date.day > daysInTargetMonth ? daysInTargetMonth : date.day;
-  return DateTime(
-    targetYear,
-    targetMonth,
-    clampedDay,
-    date.hour,
-    date.minute,
-    date.second,
-    date.millisecond,
-    date.microsecond,
-  );
+  return DateTime(targetYear, targetMonth, clampedDay);
 }
