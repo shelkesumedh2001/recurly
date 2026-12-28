@@ -10,6 +10,8 @@ class PendingSyncOp {
     required this.uid,
     required this.op,
     required this.queuedAt,
+    this.data,
+    required this.key,
   });
 
   final String subId;
@@ -18,13 +20,21 @@ class PendingSyncOp {
   /// [SyncQueue.opPush] or [SyncQueue.opDelete].
   final String op;
   final DateTime queuedAt;
+
+  /// The sub itself, for a push whose local copy was removed because another
+  /// account signed in on this device. Null otherwise: the local copy counts.
+  final Map<String, dynamic>? data;
+
+  /// Where the op is stored.
+  final dynamic key;
 }
 
 /// Persistent queue of sync writes that failed to reach Firestore —
 /// typically because the device was offline (fixes the known gap where
 /// offline deletes only reached remote at the next full merge).
 ///
-/// Ops are keyed by subscription id so they coalesce: only the latest op
+/// Ops are keyed by account and subscription id so they coalesce: only the
+/// latest op
 /// per sub survives, which matches last-write-wins sync semantics (a
 /// "delete forever" queued after a soft-delete push replaces it, etc.).
 /// Push ops don't store a payload — the current local sub is read from
@@ -80,14 +90,18 @@ class SyncQueue {
       _enqueue(uid, subId, opDelete);
 
   Future<void> _enqueue(String uid, String subId, String op) async {
-    await _box.put(subId, {
+    // Before 1.1.0 the key was the subscription id alone.
+    final old = _box.get(subId);
+    if (old is Map && old['uid'] == uid) await _box.delete(subId);
+    await _box.put('$uid/$subId', {
       'uid': uid,
+      'subId': subId,
       'op': op,
       'queuedAt': _clock().toIso8601String(),
     });
     while (_box.length > maxOps) {
       final oldest = _allOps().first;
-      await _box.delete(oldest.subId);
+      await _box.delete(oldest.key);
     }
   }
 
@@ -95,15 +109,46 @@ class SyncQueue {
   List<PendingSyncOp> opsForUser(String uid) =>
       _allOps().where((op) => op.uid == uid).toList();
 
-  /// Remove an op after it has been successfully replayed (or superseded).
-  Future<void> remove(String subId) => _box.delete(subId);
+  /// Remove [op] after it has been replayed. A newer op queued for the same
+  /// sub in the meantime stays.
+  Future<void> remove(PendingSyncOp op) async {
+    final raw = _box.get(op.key);
+    if (raw is Map &&
+        raw['queuedAt'] == op.queuedAt.toIso8601String() &&
+        raw['op'] == op.op) {
+      await _box.delete(op.key);
+    }
+  }
+
+  /// Drop everything queued for [uid].
+  Future<void> removeAllFor(String uid) async {
+    for (final op in opsForUser(uid)) {
+      await _box.delete(op.key);
+    }
+  }
+
+  /// Keep the current state of the subs that other accounts than [uid] still
+  /// have to upload, before their local copies are removed. [dataOf] returns
+  /// a sub's JSON, or null when it isn't on this device.
+  Future<void> keepDataOfOthers(
+    String uid,
+    Map<String, dynamic>? Function(String subId) dataOf,
+  ) async {
+    for (final op in _allOps()) {
+      if (op.uid == uid || op.op != opPush || op.data != null) continue;
+      final data = dataOf(op.subId);
+      final raw = _box.get(op.key);
+      if (data == null || raw is! Map) continue;
+      await _box.put(op.key, {...raw, 'data': data});
+    }
+  }
 
   /// Drop ops older than [staleAfter], regardless of uid.
   Future<void> purgeStale() async {
     final cutoff = _clock().subtract(staleAfter);
     final staleIds = _allOps()
         .where((op) => op.queuedAt.isBefore(cutoff))
-        .map((op) => op.subId)
+        .map((op) => op.key)
         .toList();
     for (final id in staleIds) {
       await _box.delete(id);
@@ -117,11 +162,13 @@ class SyncQueue {
       if (raw is! Map) continue;
       ops.add(
         PendingSyncOp(
-          subId: key as String,
+          key: key,
+          subId: raw['subId'] as String? ?? key as String,
           uid: raw['uid'] as String? ?? '',
           op: raw['op'] as String? ?? opPush,
           queuedAt:
               DateTime.tryParse(raw['queuedAt'] as String? ?? '') ?? _clock(),
+          data: (raw['data'] as Map?)?.cast<String, dynamic>(),
         ),
       );
     }

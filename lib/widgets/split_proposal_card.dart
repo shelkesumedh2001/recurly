@@ -150,6 +150,15 @@ class _SplitProposalCardState extends ConsumerState<SplitProposalCard> {
           ),
         );
       }
+    } on SplitNotAccepted catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

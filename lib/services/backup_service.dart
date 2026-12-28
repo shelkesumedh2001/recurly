@@ -16,6 +16,7 @@ import '../models/custom_category.dart';
 import '../models/subscription.dart';
 import '../utils/changelog.dart';
 import '../utils/split_copies.dart';
+import 'account_ledger.dart';
 import 'budget_service.dart';
 import 'credit_card_service.dart';
 import 'custom_category_service.dart';
@@ -95,7 +96,7 @@ class BackupService {
       'appBuild': kAppBuild,
       // Whose data this is: restore uses it to tell the owner's subs from
       // the partner copies the file also holds.
-      'ownerUid': _signedInUid(),
+      'ownerUid': _signedInUid() ?? AccountLedger().dataOwner,
       'subscriptions': DatabaseService()
           .getAllSubscriptions()
           .map((s) => s.toJson())
@@ -171,6 +172,17 @@ class BackupService {
       );
     }
 
+    // Check every part before writing any: a damaged file must not be
+    // restored halfway.
+    bool isListOrAbsent(Object? part) => part == null || part is List;
+    if (!isListOrAbsent(data['customCategories']) ||
+        !isListOrAbsent(data['creditCards']) ||
+        (data['budget'] != null && data['budget'] is! Map)) {
+      throw const FormatException(
+        'This backup file is damaged. Nothing was restored.',
+      );
+    }
+
     return _merge(data, myUid: myUid ?? _signedInUid());
   }
 
@@ -196,14 +208,28 @@ class BackupService {
       parsed,
       backupOwner: backupOwnerOf(data, parsed),
       myUid: myUid,
-      existingOwnerOf: (id) => DatabaseService().getSubscriptionById(id)?.ownerUid,
+      existing: DatabaseService().getSubscriptionById,
     );
     final partnerCopies = plan.skipped;
+
+    // Restored on purpose, so missing in the cloud must not read as deleted
+    // on another device.
+    final account = myUid ?? AccountLedger().dataOwner;
+    if (account != null) {
+      await AccountLedger()
+          .removeSynced(account, plan.write.map((sub) => sub.id));
+    }
 
     var subCount = 0;
     for (final sub in plan.write) {
       try {
-        await DatabaseService().updateSubscription(sub.copyWith(updatedAt: now));
+        // With a split this device knows nothing about, the account's own
+        // version decides: the split may have ended since the backup.
+        final keepsTime = (sub.splitWith?.isNotEmpty ?? false) &&
+            DatabaseService().getSubscriptionById(sub.id) == null;
+        await DatabaseService().updateSubscription(
+          keepsTime ? sub : sub.copyWith(updatedAt: now),
+        );
         subCount++;
       } catch (_) {
         skipped++;

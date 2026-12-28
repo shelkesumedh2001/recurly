@@ -50,6 +50,12 @@ class SplitProposal {
   double get partnerShareAmount => totalPrice * (partnerSharePercent / 100);
   double get ownerShareAmount => totalPrice * (1 - partnerSharePercent / 100);
 
+  /// Whether accepting [other] costs the member the same as this one.
+  bool sameTermsAs(SplitProposal other) =>
+      currency == other.currency &&
+      (totalPrice - other.totalPrice).abs() < 0.005 &&
+      (partnerSharePercent - other.partnerSharePercent).abs() < 1e-9;
+
   /// [amount] in this proposal's currency.
   String formatAmount(double amount) => formatMoney(
         amount,

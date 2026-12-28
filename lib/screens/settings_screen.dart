@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,9 +20,14 @@ import '../providers/household_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../providers/sync_providers.dart';
 import '../providers/theme_providers.dart';
+import '../services/account_ledger.dart';
 import '../services/backup_service.dart';
+import '../services/budget_service.dart';
+import '../services/credit_card_service.dart';
+import '../services/custom_category_service.dart';
 import '../services/database_service.dart';
 import '../services/notification_service.dart';
+import '../services/sync_queue.dart';
 import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
 import '../utils/changelog.dart';
@@ -614,6 +618,7 @@ class SettingsScreen extends ConsumerWidget {
               const Text('This will permanently delete:'),
               const SizedBox(height: 12),
               _buildBullet(theme, 'All your subscriptions'),
+              _buildBullet(theme, 'Credit cards, budgets and your categories'),
               _buildBullet(theme, 'Cloud synced data'),
               _buildBullet(theme, 'Split proposals'),
               _buildBullet(theme, 'Scheduled notifications'),
@@ -694,50 +699,35 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _clearAllData(BuildContext context, WidgetRef ref) async {
+    final uid = ref.read(currentFirebaseUserProvider)?.uid;
+    final sync = SyncService();
     try {
-      final db = DatabaseService();
-      final notificationService = NotificationService();
+      // Sync would answer every delete with one of its own, or bring back
+      // what isn't deleted yet.
+      sync.dispose();
+      try {
+        // The cloud first: if that fails, nothing is lost on this device.
+        if (uid != null) await sync.deleteCloudData(uid, forGood: false);
 
-      // Cancel all notifications
-      await notificationService.cancelAllNotifications();
-
-      // Delete from Firestore if signed in
-      final user = ref.read(currentFirebaseUserProvider);
-      if (user != null) {
-        final firestore = FirebaseFirestore.instance;
-        final subsSnapshot = await firestore
-            .collection('users')
-            .doc(user.uid)
-            .collection('subscriptions')
-            .get();
-        for (final doc in subsSnapshot.docs) {
-          await doc.reference.delete();
-        }
-
-        // Also clear split proposals
-        final proposalsSnapshot = await firestore
-            .collection('users')
-            .doc(user.uid)
-            .collection('split_proposals')
-            .get();
-        for (final doc in proposalsSnapshot.docs) {
-          await doc.reference.delete();
+        await DatabaseService().deleteAllSubscriptions();
+        await CreditCardService().deleteAll();
+        await CustomCategoryService().deleteAll();
+        await BudgetService().saveSettings(BudgetSettings());
+        final owner = uid ?? AccountLedger().dataOwner;
+        if (owner != null) await SyncQueue().removeAllFor(owner);
+      } finally {
+        if (uid != null) {
+          await sync.initialize(uid);
+          ref.invalidate(householdSyncProvider);
         }
       }
 
-      // Clear local Hive data
-      await db.deleteAllSubscriptions();
-
-      // Dispose sync listeners so they don't re-add deleted subs
-      SyncService().dispose();
-
-      // Re-initialize sync if signed in
-      if (user != null) {
-        await SyncService().initialize(user.uid);
-      }
-
-      // Reload UI
-      unawaited(ref.read(subscriptionProvider.notifier).loadSubscriptions());
+      await ref.read(subscriptionProvider.notifier).loadSubscriptions();
+      ref
+        ..invalidate(customCategoriesProvider)
+        ..invalidate(creditCardsProvider)
+        ..invalidate(budgetSettingsProvider);
+      await NotificationService().rescheduleAllNotifications();
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

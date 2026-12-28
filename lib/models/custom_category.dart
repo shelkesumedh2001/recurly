@@ -28,7 +28,8 @@ class CustomCategory extends HiveObject {
         colorHex: json['colorHex'] as String?,
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
         sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
-        updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
+        updatedAt:
+            DateTime.tryParse(json['updatedAt'] as String? ?? '')?.toLocal(),
       );
 
   /// Unique identifier
@@ -79,7 +80,7 @@ class CustomCategory extends HiveObject {
         'colorHex': colorHex,
         'createdAt': createdAt.toIso8601String(),
         'sortOrder': sortOrder,
-        'updatedAt': changedAt.toIso8601String(),
+        'updatedAt': changedAt.toUtc().toIso8601String(),
       };
 
   /// Get display icon (handles both emoji and Material icons)

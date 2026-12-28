@@ -59,7 +59,7 @@ class Household {
       'createdBy': createdBy,
       'members': members,
       'inviteCode': inviteCode,
-      'inviteExpiry': inviteExpiry?.toIso8601String(),
+      'inviteExpiry': inviteExpiry?.toUtc().toIso8601String(),
       'createdAt': createdAt.toIso8601String(),
       'memberNames': memberNames,
     };

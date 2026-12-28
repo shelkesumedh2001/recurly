@@ -11,6 +11,17 @@ import 'package:monthglass/services/database_service.dart';
 import 'package:monthglass/services/sync_queue.dart';
 import 'package:monthglass/services/sync_service.dart';
 
+/// Reads work, uploads fail: the same as answering from the cache.
+class _NoUploads extends FakeFirebaseFirestore {
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async =>
+      throw FirebaseException(plugin: 'firestore', code: 'unavailable');
+}
+
 /// Exercises the sync merge + offline-queue drain logic against
 /// fake_cloud_firestore — the paths the manual 2-device checklist covers
 /// by hand: last-write-wins, tombstone purge, and delete-before-merge.
@@ -233,18 +244,7 @@ void main() {
     });
 
     test('not synced while a change could not be uploaded', () async {
-      // Reads work, writes fail: the same as answering from the cache.
-      SyncService.debugFirestoreOverride = FakeFirebaseFirestore(
-        securityRules: '''
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /{document=**} {
-      allow read: if true;
-      allow write: if false;
-    }
-  }
-}''',
-      );
+      SyncService.debugFirestoreOverride = _NoUploads();
       await subsBox.put('p1', sub('p1'));
       await SyncQueue().enqueuePush(uid, 'p1');
 

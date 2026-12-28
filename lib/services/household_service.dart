@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../models/household.dart';
 import '../utils/constants.dart';
 import 'auth_service.dart';
+import 'sync_service.dart';
 
 /// Service for managing household creation, invites, and membership
 class HouseholdService {
@@ -101,7 +102,7 @@ class HouseholdService {
       ..set(_firestore.collection('invites').doc(inviteCode), {
         'householdId': householdId,
         'createdBy': uid,
-        'expiry': household.inviteExpiry!.toIso8601String(),
+        'expiry': household.inviteExpiry!.toUtc().toIso8601String(),
       })
       ..update(_firestore.collection('users').doc(uid), {
         'householdId': householdId,
@@ -304,6 +305,9 @@ class HouseholdService {
           .doc(uid)
           .collection('subscriptions')
           .get(),);
+      // While the others' inboxes are still open to me.
+      await SyncService()
+          .withdrawProposals(uid, subs.docs.map((d) => d.data()));
       for (final doc in subs.docs) {
         final data = doc.data();
         final ownerUid = data['ownerUid'] as String?;
@@ -318,7 +322,11 @@ class HouseholdService {
             // takes the cleared split.
             writes.add((b) => b.update(doc.reference, {
                   'splitWith': FieldValue.delete(),
-                  'updatedAt': DateTime.now().toIso8601String(),
+                  if (data['splitMadeVisible'] == true) ...{
+                    'householdVisible': false,
+                    'splitMadeVisible': false,
+                  },
+                  'updatedAt': DateTime.now().toUtc().toIso8601String(),
                 }),);
           }
         }
@@ -368,13 +376,13 @@ class HouseholdService {
 
     await _timed(_firestore.collection('households').doc(householdId).update({
       'inviteCode': newCode,
-      'inviteExpiry': newExpiry.toIso8601String(),
+      'inviteExpiry': newExpiry.toUtc().toIso8601String(),
     }),);
 
     await _timed(_firestore.collection('invites').doc(newCode).set({
       'householdId': householdId,
       'createdBy': uid,
-      'expiry': newExpiry.toIso8601String(),
+      'expiry': newExpiry.toUtc().toIso8601String(),
     }),);
 
     return newCode;

@@ -332,7 +332,7 @@ class SubscriptionCard extends ConsumerWidget {
   bool _isSplitCopy(WidgetRef ref) {
     // Their own record, shown in the household list, isn't a copy.
     if (isPartnerSub) return false;
-    final uid = ref.read(currentFirebaseUserProvider)?.uid;
+    final uid = ref.read(localDataUidProvider);
     final owner = subscription.ownerUid;
     return owner != null && uid != null && owner != uid;
   }

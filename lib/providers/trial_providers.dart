@@ -26,7 +26,7 @@ final expiringTrialsProvider = Provider<List<Subscription>>((ref) {
 /// Home shows a "still subscribed?" banner for each one.
 final expiredTrialsProvider = Provider<List<Subscription>>((ref) {
   final trials = ref.watch(freeTrialSubscriptionsProvider);
-  final uid = ref.watch(currentFirebaseUserProvider)?.uid;
+  final uid = ref.watch(localDataUidProvider);
   return trials
       .where((sub) => sub.isTrialExpired)
       // A partner's split copy is theirs to confirm, not ours.

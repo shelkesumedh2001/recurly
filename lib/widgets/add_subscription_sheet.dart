@@ -111,11 +111,13 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   late bool _householdVisible =
       ref.read(preferencesProvider).householdShareAll;
 
-  bool get _isSplit =>
-      (widget.subscription?.splitWith?.isNotEmpty ?? false) ||
-      (widget.subscription?.ownerUid != null &&
-          widget.subscription?.ownerUid !=
-              ref.read(currentFirebaseUserProvider)?.uid);
+  bool get _isSplit {
+    final sub = widget.subscription;
+    if (sub?.splitWith?.isNotEmpty ?? false) return true;
+    final owner = sub?.ownerUid;
+    final me = ref.read(localDataUidProvider);
+    return owner != null && me != null && owner != me;
+  }
 
   @override
   void initState() {
@@ -947,6 +949,9 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           notes: notes,
           clearNotes: notes == null,
           householdVisible: _isSplit || _householdVisible,
+          // Set by hand from here on.
+          splitMadeVisible: _householdVisible == existing.householdVisible &&
+              existing.splitMadeVisible,
           customCategoryId:
               _selectedCategory.isCustom ? _selectedCategory.id : null,
           // An unchanged pick keeps a custom id this device can't resolve

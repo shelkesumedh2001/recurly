@@ -39,6 +39,7 @@ class Subscription extends HiveObject { // For recently deleted feature
     this.customCategoryId,
     this.archivedAt,
     this.paymentMethod,
+    this.splitMadeVisible = false,
   });
 
   /// Create from JSON (Firebase)
@@ -72,16 +73,14 @@ class Subscription extends HiveObject { // For recently deleted feature
           ? (json['priceAfterTrial'] as num).toDouble()
           : null,
       updatedAt: json['updatedAt'] != null
-          ? DateTime.parse(json['updatedAt'] as String)
+          ? DateTime.parse(json['updatedAt'] as String).toLocal()
           : null,
       ownerUid: json['ownerUid'] as String?,
       householdVisible: json['householdVisible'] as bool? ?? true,
       splitWith: (json['splitWith'] as List<dynamic>?)
           ?.map((e) => Map<String, dynamic>.from(e as Map))
           .toList(),
-      priceHistory: (json['priceHistory'] as List<dynamic>?)
-          ?.map((e) => Map<String, dynamic>.from(e as Map))
-          .toList(),
+      priceHistory: _validPriceHistory(json['priceHistory']),
       customDays: json['customDays'] as int?,
       cardId: json['cardId'] as String?,
       customCategoryId: json['customCategoryId'] as String?,
@@ -89,8 +88,24 @@ class Subscription extends HiveObject { // For recently deleted feature
           ? DateTime.tryParse(json['archivedAt'] as String)
           : null,
       paymentMethod: json['paymentMethod'] as String?,
+      splitMadeVisible: json['splitMadeVisible'] as bool? ?? false,
     );
   }
+
+  /// Entries without a usable price or date (a damaged backup) are dropped;
+  /// they would break every screen that shows price changes.
+  static List<Map<String, dynamic>>? _validPriceHistory(Object? raw) {
+    if (raw is! List) return null;
+    return [
+      for (final e in raw)
+        if (e is Map &&
+            e['price'] is num &&
+            e['date'] is String &&
+            DateTime.tryParse(e['date'] as String) != null)
+          Map<String, dynamic>.from(e),
+    ];
+  }
+
   @HiveField(0)
   final String id;
 
@@ -186,6 +201,11 @@ class Subscription extends HiveObject { // For recently deleted feature
   /// PaymentMethod (e.g. 'upi'). Null when not set or when [cardId] is.
   @HiveField(26)
   String? paymentMethod;
+
+  /// The sub was hidden from the household until it was split, so it goes
+  /// back to hidden when the split ends. See [withoutSplit].
+  @HiveField(27)
+  bool splitMadeVisible;
 
   /// Whether this subscription has any recorded price changes
   bool get hasPriceHistory => priceHistory != null && priceHistory!.isNotEmpty;
@@ -323,7 +343,8 @@ class Subscription extends HiveObject { // For recently deleted feature
       'isFreeTrial': isFreeTrial,
       'trialEndDate': trialEndDate?.toIso8601String(),
       'priceAfterTrial': priceAfterTrial,
-      'updatedAt': updatedAt?.toIso8601String(),
+      // In UTC: devices in different time zones compare it.
+      'updatedAt': updatedAt?.toUtc().toIso8601String(),
       'ownerUid': ownerUid,
       'householdVisible': householdVisible,
       'splitWith': splitWith,
@@ -333,6 +354,7 @@ class Subscription extends HiveObject { // For recently deleted feature
       'customCategoryId': customCategoryId,
       'archivedAt': archivedAt?.toIso8601String(),
       'paymentMethod': paymentMethod,
+      'splitMadeVisible': splitMadeVisible,
     };
   }
 
@@ -376,6 +398,7 @@ class Subscription extends HiveObject { // For recently deleted feature
     bool clearArchivedAt = false,
     String? paymentMethod,
     bool clearPaymentMethod = false,
+    bool? splitMadeVisible,
   }) {
     return Subscription(
       id: id ?? this.id,
@@ -410,8 +433,17 @@ class Subscription extends HiveObject { // For recently deleted feature
       archivedAt: clearArchivedAt ? null : (archivedAt ?? this.archivedAt),
       paymentMethod:
           clearPaymentMethod ? null : (paymentMethod ?? this.paymentMethod),
+      splitMadeVisible: splitMadeVisible ?? this.splitMadeVisible,
     );
   }
+
+  /// This sub once nobody shares it any more.
+  Subscription withoutSplit({required DateTime updatedAt}) => copyWith(
+        clearSplitWith: true,
+        householdVisible: householdVisible && !splitMadeVisible,
+        splitMadeVisible: false,
+        updatedAt: updatedAt,
+      );
 
   /// Days until trial ends (for free trials)
   int get daysUntilTrialEnds {

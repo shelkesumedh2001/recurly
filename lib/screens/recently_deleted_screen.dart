@@ -4,12 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/subscription.dart';
-import '../providers/auth_providers.dart';
 import '../providers/category_providers.dart';
 import '../providers/subscription_providers.dart';
-import '../providers/sync_providers.dart';
 import '../services/database_service.dart';
-import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/category/category_icon.dart';
@@ -160,8 +157,6 @@ class _DeletedCard extends ConsumerWidget {
     final subscriptionNotifier = ref.read(subscriptionProvider.notifier);
     final subscriptionId = subscription.id;
     final subscriptionName = subscription.name;
-    final isSyncEnabled = ref.read(isSyncEnabledProvider);
-    final currentUser = ref.read(currentFirebaseUserProvider);
 
     return Dismissible(
       key: Key(subscription.id),
@@ -192,17 +187,7 @@ class _DeletedCard extends ConsumerWidget {
 
         if (direction == DismissDirection.endToStart) {
           // Delete permanently
-          await databaseService.deleteSubscription(subscriptionId);
-
-          if (isSyncEnabled && currentUser != null) {
-            unawaited(
-              SyncService().deleteRemoteSubscription(
-                currentUser.uid,
-                subscriptionId,
-              ),
-            );
-          }
-
+          await subscriptionNotifier.deleteSubscription(subscriptionId);
           showAppToast('$subscriptionName deleted permanently');
         } else {
           // Restore — notifier reschedules notifications + re-pushes to remote.
@@ -302,8 +287,6 @@ class _DeletedCard extends ConsumerWidget {
     // ConsumerWidget is removed from the tree. `ref.read(...)` after
     // that point throws "Cannot use ref after the widget was disposed".
     final notifier = ref.read(subscriptionProvider.notifier);
-    final isSyncEnabled = ref.read(isSyncEnabledProvider);
-    final user = ref.read(currentFirebaseUserProvider);
 
     showModalBottomSheet(
       context: context,
@@ -370,15 +353,7 @@ class _DeletedCard extends ConsumerWidget {
                             if (!confirmed) return;
                             if (sheetContext.mounted) Navigator.pop(sheetContext);
                             onItemRemoved(subscription.id);
-                            await databaseService.deleteSubscription(subscription.id);
-                            if (isSyncEnabled && user != null) {
-                              unawaited(
-                                SyncService().deleteRemoteSubscription(
-                                  user.uid,
-                                  subscription.id,
-                                ),
-                              );
-                            }
+                            await notifier.deleteSubscription(subscription.id);
                             showAppToast('${subscription.name} deleted permanently');
                           },
                           style: OutlinedButton.styleFrom(

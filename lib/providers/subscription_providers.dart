@@ -6,9 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/subscription.dart';
 import '../models/sync_status.dart';
+import '../services/account_ledger.dart';
 import '../services/database_service.dart';
 import '../services/home_widget_service.dart';
 import '../services/notification_service.dart';
+import '../services/sync_queue.dart';
 import '../services/sync_service.dart';
 import '../utils/constants.dart';
 import 'auth_providers.dart';
@@ -173,17 +175,25 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
 
   /// Delete from sync if enabled (fire-and-forget)
   void _syncDelete(String id) {
-    final isSyncEnabled = _ref.read(isSyncEnabledProvider);
-    if (!isSyncEnabled) return;
     final user = _ref.read(currentFirebaseUserProvider);
-    if (user == null) return;
-    SyncService().deleteRemoteSubscription(user.uid, id);
+    if (user != null) {
+      SyncService().deleteRemoteSubscription(user.uid, id);
+      return;
+    }
+    // Signed out: delete it from the account at the next sign-in, or that
+    // sign-in would bring it back.
+    final owner = AccountLedger().dataOwner;
+    if (owner != null) SyncQueue().enqueueDelete(owner, id);
   }
 
   /// Add a new subscription
   Future<void> addSubscription(Subscription subscription) async {
     try {
-      subscription.updatedAt = clock.now();
+      subscription
+        ..updatedAt = clock.now()
+        // Before it is stored: without an owner it would go to whichever
+        // account signs in next.
+        ..ownerUid ??= _ref.read(currentFirebaseUserProvider)?.uid;
       await _databaseService.addSubscription(subscription);
       await loadSubscriptions();
       _syncPush(subscription);
@@ -225,8 +235,11 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   Future<void> setHouseholdVisible(String id, {required bool visible}) async {
     final sub = _databaseService.getSubscriptionById(id);
     if (sub == null || sub.householdVisible == visible) return;
-    final updated =
-        sub.copyWith(householdVisible: visible, updatedAt: clock.now());
+    final updated = sub.copyWith(
+      householdVisible: visible,
+      splitMadeVisible: false,
+      updatedAt: clock.now(),
+    );
     await _databaseService.updateSubscription(updated);
     _syncPush(updated);
     await loadSubscriptions();
@@ -239,10 +252,19 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     final uid = _ref.read(currentFirebaseUserProvider)?.uid;
     for (final sub in _databaseService.getAllSubscriptions()) {
       if (sub.ownerUid != null && sub.ownerUid != uid) continue;
-      final visible = shareAll || (sub.splitWith?.isNotEmpty ?? false);
-      if (sub.householdVisible == visible) continue;
-      final updated =
-          sub.copyWith(householdVisible: visible, updatedAt: clock.now());
+      final isSplit = sub.splitWith?.isNotEmpty ?? false;
+      final visible = shareAll || isSplit;
+      // A split sub stays visible, and follows the choice once it ends.
+      final splitOnly = isSplit && !shareAll;
+      if (sub.householdVisible == visible &&
+          sub.splitMadeVisible == splitOnly) {
+        continue;
+      }
+      final updated = sub.copyWith(
+        householdVisible: visible,
+        splitMadeVisible: splitOnly,
+        updatedAt: clock.now(),
+      );
       await _databaseService.updateSubscription(updated);
       // Awaited (not fire-and-forget): hiding should land before a
       // household join makes the subs readable to others.

@@ -271,7 +271,7 @@ SplitSyncPlan planSplitSync({
     if (kept.length != splits.length) {
       own.add(
         kept.isEmpty
-            ? sub.copyWith(clearSplitWith: true, updatedAt: clock.now())
+            ? sub.withoutSplit(updatedAt: clock.now())
             : sub.copyWith(splitWith: kept, updatedAt: clock.now()),
       );
     }
@@ -327,12 +327,15 @@ String? backupOwnerOf(Map<String, dynamic> data, List<Subscription> subs) {
 ///   splits: those were with the other account's household partner.
 /// - A sub whose id this device already holds as someone else's (my copy
 ///   of a partner's split sub) is left alone, not replaced by a re-owned
-///   full-price duplicate. [existingOwnerOf] gives the local doc's owner.
+///   full-price duplicate.
+/// - How a sub is split right now counts, not how it was at the time of the
+///   backup: a split that ended since would come back, already accepted.
+///   [existing] gives this device's version of a sub.
 ({List<Subscription> write, int skipped}) planRestore(
   List<Subscription> subs, {
   required String? backupOwner,
   required String? myUid,
-  String? Function(String id)? existingOwnerOf,
+  Subscription? Function(String id)? existing,
 }) {
   final write = <Subscription>[];
   var skipped = 0;
@@ -344,14 +347,26 @@ String? backupOwnerOf(Map<String, dynamic> data, List<Subscription> subs) {
       skipped++;
       continue;
     }
-    final existingOwner = existingOwnerOf?.call(sub.id);
+    final current = existing?.call(sub.id);
+    final existingOwner = current?.ownerUid;
     if (existingOwner != null && existingOwner != (myUid ?? owner)) {
       skipped++;
       continue;
     }
     var restored = sub;
     if (myUid != null) restored = restored.copyWith(ownerUid: myUid);
-    if (otherAccount) restored = restored.copyWith(clearSplitWith: true);
+    if (otherAccount) {
+      restored = restored.copyWith(clearSplitWith: true);
+    } else if (current != null) {
+      final split = current.splitWith;
+      restored = restored.copyWith(
+        splitWith: split,
+        clearSplitWith: split == null,
+        splitMadeVisible: current.splitMadeVisible,
+        householdVisible:
+            (split?.isNotEmpty ?? false) || restored.householdVisible,
+      );
+    }
     write.add(restored);
   }
   return (write: write, skipped: skipped);

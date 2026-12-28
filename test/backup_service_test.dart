@@ -258,4 +258,28 @@ void main() {
         jsonDecode(BackupService().buildBackupJson()) as Map<String, dynamic>;
     expect(data.containsKey('ownerUid'), isTrue);
   });
+
+  test('a damaged part stops the restore before anything is written',
+      () async {
+    final good = jsonDecode(BackupService().buildBackupJson())
+        as Map<String, dynamic>;
+    await DatabaseService().deleteAllSubscriptions();
+    good['subscriptions'] = [makeSub('netflix').toJson()];
+    good['creditCards'] = 'oops';
+    await expectLater(
+      BackupService().restoreFromJsonString(jsonEncode(good)),
+      throwsFormatException,
+    );
+    expect(DatabaseService().getAllSubscriptions(), isEmpty);
+  });
+
+  test('unusable price changes are left out', () {
+    final json = makeSub('netflix').toJson()
+      ..['priceHistory'] = [
+        {'price': 5, 'date': '2026-01-01T00:00:00.000'},
+        {'price': null, 'date': '2026-01-01T00:00:00.000'},
+        {'price': 5, 'date': 'yesterday'},
+      ];
+    expect(Subscription.fromJson(json).priceHistory, hasLength(1));
+  });
 }

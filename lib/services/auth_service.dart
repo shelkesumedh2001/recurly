@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -9,6 +10,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../models/user_profile.dart';
+import 'account_ledger.dart';
 import 'household_service.dart';
 import 'sync_service.dart';
 
@@ -131,9 +133,21 @@ class AuthService {
     // `permission-denied` noise that would otherwise fire the moment the
     // user is signed out and the listener attempts one more read under a
     // null/other auth context.
+    final uid = _auth.currentUser?.uid;
     SyncService().dispose();
-    await _googleSignIn.signOut();
-    await _auth.signOut();
+    // Only drops the cached Google session: a failure there (no Play
+    // services, no network) must not keep the user signed in.
+    try {
+      await _googleSignIn.signOut();
+    } catch (e) {
+      debugPrint('Google sign-out failed: $e');
+    }
+    try {
+      await _auth.signOut();
+    } catch (_) {
+      if (uid != null) unawaited(SyncService().initialize(uid));
+      rethrow;
+    }
   }
 
   /// Delete account and clean up Firestore data.
@@ -146,6 +160,8 @@ class AuthService {
   ///    ordering is required by the `isHouseholdMember` Firestore rule
   ///    (which reads the household doc — so that doc must be deleted
   ///    LAST), and it also cleans split proposals and reference subs.
+  ///
+  /// The data on this device stays, as data without an account.
   Future<void> deleteAccount() async {
     final user = _auth.currentUser;
     if (user == null) return;
@@ -154,10 +170,35 @@ class AuthService {
 
     await _ensureRecentLogin(user);
 
-    // Leave/disband household. Best-effort: a failed partner-profile
-    // update must not strand the deletion — the partner's device
-    // self-heals via householdCleanupProvider once the household doc
-    // disappears.
+    // Stop syncing first: the listener would answer every delete below by
+    // deleting the local copy. And forget what was synced, or a deletion
+    // that fails halfway would do the same at the next start.
+    final sync = SyncService()..dispose();
+    await AccountLedger().forgetSynced(uid);
+    try {
+      await _deleteCloudAccount(user);
+    } catch (_) {
+      unawaited(sync.initialize(uid));
+      rethrow;
+    }
+    await sync.releaseLocalData(uid);
+
+    // Drop the cached Google session so a later "sign in" can't silently
+    // hand back credentials for the account we just deleted.
+    try {
+      await _googleSignIn.signOut();
+    } catch (e) {
+      debugPrint('Google sign-out after account deletion failed: $e');
+    }
+  }
+
+  Future<void> _deleteCloudAccount(User user) async {
+    final uid = user.uid;
+
+    // Leave/disband household. A failed partner-profile update must not
+    // strand the deletion: the partner's device self-heals via
+    // householdCleanupProvider once the household doc disappears. Without a
+    // connection, though, stop here: nothing has been deleted yet.
     try {
       final userDoc = await _firestore.collection('users').doc(uid).get();
       final householdId = userDoc.data()?['householdId'] as String?;
@@ -175,44 +216,21 @@ class AuthService {
           await HouseholdService().leaveHousehold(uid);
         }
       }
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
+      if (e is FirebaseException && e.code == 'unavailable') rethrow;
       debugPrint('Household teardown during account deletion failed: $e');
     }
 
-    // Delete the subscriptions subcollection (batched; reference subs and
-    // split proposals were already removed by the household teardown).
-    final subsSnapshot = await _firestore
-        .collection('users')
-        .doc(uid)
-        .collection('subscriptions')
-        .get();
-    final docs = subsSnapshot.docs;
-    for (var i = 0; i < docs.length; i += 500) {
-      final batch = _firestore.batch();
-      for (final doc in docs.skip(i).take(500)) {
-        batch.delete(doc.reference);
-      }
-      await batch.commit();
-    }
+    // Subcollections don't go with the profile document.
+    await SyncService().deleteCloudData(uid, forGood: true);
 
     // Delete user profile document
     await _firestore.collection('users').doc(uid).delete();
 
-    // Tear down Firestore listeners BEFORE invalidating auth — same reason
-    // as signOut(): `user.delete()` revokes the token, and any listener
-    // still alive at that moment fires a permission-denied error.
-    SyncService().dispose();
-
     // Delete Firebase Auth account
     await user.delete();
-
-    // Drop the cached Google session so a later "sign in" can't silently
-    // hand back credentials for the account we just deleted.
-    try {
-      await _googleSignIn.signOut();
-    } catch (e) {
-      debugPrint('Google sign-out after account deletion failed: $e');
-    }
   }
 
   /// Firebase rejects `user.delete()` when the last sign-in is older than

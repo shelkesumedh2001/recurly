@@ -139,6 +139,7 @@ class _JoinHouseholdScreenState extends ConsumerState<JoinHouseholdScreen> {
     setState(() => _isLoading = true);
     try {
       await applyHouseholdSharing(ref, shareAll: shareAll);
+      if (!shareAll) await SyncService().confirmOnlySplitsVisible(user.uid);
       final household = await HouseholdService().joinHousehold(
         user.uid,
         _codeController.text.trim(),

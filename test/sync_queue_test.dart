@@ -94,7 +94,7 @@ void main() {
       final queue = SyncQueue.withBox(box);
       await queue.enqueuePush('uidA', 'sub1');
 
-      await queue.remove('sub1');
+      await queue.remove(queue.opsForUser('uidA').single);
 
       expect(queue.isEmpty, isTrue);
     });

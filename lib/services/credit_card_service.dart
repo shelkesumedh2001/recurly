@@ -49,6 +49,10 @@ class CreditCardService {
     return card;
   }
 
+  Future<void> deleteAll() async {
+    await _cardsBox?.clear();
+  }
+
   Future<void> updateCard(CreditCardInfo card) async {
     await _cardsBox?.put(card.id, card);
   }

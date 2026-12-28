@@ -1,8 +1,21 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+
 import '../models/split_proposal.dart';
 import '../models/subscription.dart';
 import '../utils/split_copies.dart';
+import 'account_ledger.dart';
 import 'database_service.dart';
+
+/// Why a proposal couldn't be accepted; [toString] is shown to the user.
+class SplitNotAccepted implements Exception {
+  const SplitNotAccepted(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
 
 /// Service for managing per-subscription splitting
 class SplitService {
@@ -10,7 +23,11 @@ class SplitService {
   SplitService._internal();
   static final SplitService _instance = SplitService._internal();
 
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  /// Injectable for tests (fake_cloud_firestore).
+  @visibleForTesting
+  static FirebaseFirestore? debugFirestoreOverride;
+  FirebaseFirestore get _firestore =>
+      debugFirestoreOverride ?? FirebaseFirestore.instance;
   final DatabaseService _db = DatabaseService();
 
   /// Every remote op is capped so a flaky connection surfaces as an error
@@ -63,6 +80,8 @@ class SplitService {
     final updatedSub = sub.copyWith(
       splitWith: plan.entries,
       householdVisible: true,
+      // Hidden until now: goes back to hidden when the split ends.
+      splitMadeVisible: sub.splitMadeVisible || !sub.householdVisible,
       updatedAt: now,
     );
     await _db.updateSubscription(updatedSub);
@@ -102,62 +121,91 @@ class SplitService {
     await _timed(user.collection('split_proposals').doc(subId).delete());
   }
 
-  /// Accept a split proposal
+  /// Accept a split proposal, at the terms the member was shown.
+  ///
+  /// Everything is written together or not at all. Throws [SplitNotAccepted]
+  /// when the owner ended the split, or changed the price or the share since:
+  /// the proposal then shows the new terms, to be accepted again.
   Future<void> acceptSplit({
     required String partnerUid,
     required SplitProposal proposal,
   }) async {
-    // Update proposal as accepted
-    await _timed(_firestore
-        .collection('users')
-        .doc(partnerUid)
-        .collection('split_proposals')
-        .doc(proposal.subId)
-        .update({'accepted': true}),);
-
-    // Update owner's subscription splitWith to mark accepted
+    final me = _firestore.collection('users').doc(partnerUid);
+    final proposalRef = me.collection('split_proposals').doc(proposal.subId);
+    final copyRef = me.collection('subscriptions').doc(proposal.subId);
     final ownerSubRef = _firestore
         .collection('users')
         .doc(proposal.ownerUid)
         .collection('subscriptions')
         .doc(proposal.subId);
 
-    final ownerSubDoc = await _timed(ownerSubRef.get());
-    if (!ownerSubDoc.exists) return;
-    final data = ownerSubDoc.data()!;
-    final splitWith = (data['splitWith'] as List<dynamic>?)?.map((e) {
-          final map = Map<String, dynamic>.from(e as Map);
-          if (map['uid'] == partnerUid) map['accepted'] = true;
-          return map;
-        }).toList() ??
-        [];
-    // Include updatedAt so owner's remote listener picks up the change
-    await _timed(ownerSubRef.update({
-      'splitWith': splitWith,
-      'updatedAt': DateTime.now().toIso8601String(),
-    }),);
+    const ended = SplitNotAccepted('This split is no longer offered.');
+    final ({Subscription? copy, SplitProposal? changed}) result;
+    try {
+      result = await _timed(_firestore.runTransaction((tx) async {
+        final data = (await tx.get(ownerSubRef)).data();
+        final sub = data == null ? null : Subscription.fromJson(data);
+        final entries = sub?.splitWith ?? const <Map<String, dynamic>>[];
+        final mine = entries.where((e) => e['uid'] == partnerUid).firstOrNull;
+        if (sub == null || sub.deletedAt != null || mine == null) {
+          tx.delete(proposalRef);
+          return (copy: null, changed: null);
+        }
 
-    // Create my copy of the owner's sub at my share — the same derivation
-    // the household listener uses to keep it in sync (split_copies.dart).
-    final referenceSub = partnerCopyFor(
-      Subscription.fromJson({...data, 'splitWith': splitWith}),
-      ownerUid: proposal.ownerUid,
-      myUid: partnerUid,
-    );
-    if (referenceSub != null) {
-      await _timed(_firestore
-          .collection('users')
-          .doc(partnerUid)
-          .collection('subscriptions')
-          .doc(proposal.subId)
-          .set(referenceSub.toJson()),);
+        final now = DateTime.now();
+        final current = buildProposal(
+          sub,
+          ownerUid: proposal.ownerUid,
+          partnerUid: partnerUid,
+          sharePercent: (mine['sharePercent'] as num).toDouble(),
+          now: now,
+        );
+        if (!current.sameTermsAs(proposal)) {
+          tx.set(proposalRef, current.toJson());
+          return (copy: null, changed: current);
+        }
 
-      // Local copy so it shows up right away.
-      await _db.addSubscription(referenceSub);
+        final splitWith = [
+          for (final e in entries)
+            if (e['uid'] == partnerUid) {...e, 'accepted': true} else e,
+        ];
+        // My copy of the owner's sub at my share: the same derivation the
+        // household listener uses to keep it in sync (split_copies.dart).
+        final copy = partnerCopyFor(
+          sub.copyWith(splitWith: splitWith),
+          ownerUid: proposal.ownerUid,
+          myUid: partnerUid,
+        )!;
+        tx
+          // updatedAt so the owner's listener picks up the change.
+          ..update(ownerSubRef, {
+            'splitWith': splitWith,
+            'updatedAt': now.toUtc().toIso8601String(),
+          })
+          ..set(proposalRef, {'accepted': true}, SetOptions(merge: true))
+          ..set(copyRef, copy.toJson());
+        return (copy: copy, changed: null);
+      }),);
+    } on FirebaseException catch (e) {
+      // The owner's sub is gone, or not shared with me any more.
+      if (e.code != 'permission-denied') rethrow;
+      await _timed(proposalRef.delete());
+      throw ended;
     }
-    // (No local "owner" update here: this runs on the acceptor's device,
-    // where the only local doc with this id is the copy above. Flipping
-    // its splitWith is what double-applied the share.)
+
+    if (result.changed case final now?) {
+      throw SplitNotAccepted(
+        '${now.subscriptionName} changed: your share is now '
+        '${now.formatAmount(now.partnerShareAmount)}. '
+        'Check it and accept again.',
+      );
+    }
+    final copy = result.copy;
+    if (copy == null) throw ended;
+
+    // Local copy so it shows up right away.
+    await _db.addSubscription(copy);
+    await AccountLedger().addSynced(partnerUid, [copy.id]);
   }
 
   /// Reject a split proposal
@@ -180,19 +228,23 @@ class SplitService {
         .collection('subscriptions')
         .doc(proposal.subId);
 
-    final ownerSubDoc = await _timed(ownerSubRef.get());
-    if (ownerSubDoc.exists) {
-      final data = ownerSubDoc.data()!;
-      final splitWith = (data['splitWith'] as List<dynamic>?)
-              ?.where((e) => (e as Map)['uid'] != partnerUid)
-              .toList() ??
-          [];
+    try {
+      final ownerSubDoc = await _timed(ownerSubRef.get());
+      if (!ownerSubDoc.exists) return;
+      final before = (ownerSubDoc.data()!['splitWith'] as List<dynamic>?) ??
+          const <dynamic>[];
+      final splitWith =
+          before.where((e) => (e as Map)['uid'] != partnerUid).toList();
+      if (splitWith.length == before.length) return;
       // updatedAt: the owner's listener is last-write-wins on it; without
       // the bump the decline never reaches the owner's device.
       await _timed(ownerSubRef.update({
         'splitWith': splitWith.isEmpty ? FieldValue.delete() : splitWith,
-        'updatedAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
       }),);
+    } on FirebaseException catch (e) {
+      // The owner deleted the sub or stopped sharing it: nothing to decline.
+      if (e.code != 'permission-denied') rethrow;
     }
   }
 
@@ -212,16 +264,21 @@ class SplitService {
         if (e['uid'] is String) e['uid'] as String,
     };
 
+    final now = DateTime.now();
     final ownerSubDoc = await _timed(ownerSubRef.get());
     if (ownerSubDoc.exists) {
-      for (final e in (ownerSubDoc.data()!['splitWith'] as List<dynamic>?) ??
-          const []) {
+      final data = ownerSubDoc.data()!;
+      for (final e in (data['splitWith'] as List<dynamic>?) ?? const []) {
         final uid = (e as Map)['uid'];
         if (uid is String) members.add(uid);
       }
       await _timed(ownerSubRef.update({
         'splitWith': FieldValue.delete(),
-        'updatedAt': DateTime.now().toIso8601String(),
+        if (data['splitMadeVisible'] == true) ...{
+          'householdVisible': false,
+          'splitMadeVisible': false,
+        },
+        'updatedAt': now.toUtc().toIso8601String(),
       }),);
     }
 
@@ -230,9 +287,7 @@ class SplitService {
     }
 
     if (local != null) {
-      await _db.updateSubscription(
-        local.copyWith(clearSplitWith: true, updatedAt: DateTime.now()),
-      );
+      await _db.updateSubscription(local.withoutSplit(updatedAt: now));
     }
   }
 
