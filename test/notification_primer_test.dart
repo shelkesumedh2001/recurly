@@ -117,31 +117,55 @@ void main() {
   });
 
   group('leadDescriptionFor', () {
+    // Netflix bills on Jul 22.
+    String lead(AppPreferences prefs, DateTime now, [Subscription? sub]) =>
+        withClock(
+          Clock.fixed(now),
+          () => leadDescriptionFor(prefs, sub ?? fixture()),
+        );
+
     test('names the earliest enabled reminder', () {
-      expect(
-        leadDescriptionFor(
-          AppPreferences(
-            reminder7DaysEnabled: true,
-            reminder3DaysEnabled: true,
-          ),
-        ),
-        '7 days before',
+      final prefs = AppPreferences(
+        reminder7DaysEnabled: true,
+        reminder3DaysEnabled: true,
       );
+      expect(lead(prefs, DateTime(2026, 7, 10)), '7 days before');
+      // The 7-day one is past, the 3-day one isn't.
+      expect(lead(prefs, DateTime(2026, 7, 17)), '3 days before');
     });
 
     test('matches the shipped default (3 days)', () {
-      expect(leadDescriptionFor(AppPreferences()), '3 days before');
+      expect(lead(AppPreferences(), DateTime(2026, 7, 10)), '3 days before');
+    });
+
+    test('does not promise a reminder for a bill that is too close', () {
+      expect(
+        lead(AppPreferences(), DateTime(2026, 7, 21)),
+        '3 days before each bill after that',
+      );
+    });
+
+    test('a trial is described by its own reminder', () {
+      final trial = fixture().copyWith(
+        isFreeTrial: true,
+        trialEndDate: DateTime(2026, 7, 22),
+      );
+      expect(
+        lead(AppPreferences(), DateTime(2026, 7, 10), trial),
+        'the day before',
+      );
     });
 
     test('falls back to something true when every lead time is off', () {
       expect(
-        leadDescriptionFor(
+        lead(
           AppPreferences(
             reminder7DaysEnabled: false,
             reminder3DaysEnabled: false,
             reminder1DayEnabled: false,
             reminderOnDayEnabled: false,
           ),
+          DateTime(2026, 7, 10),
         ),
         'before it bills',
       );

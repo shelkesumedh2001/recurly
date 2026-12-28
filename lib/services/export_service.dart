@@ -14,6 +14,7 @@ import '../models/exchange_rate.dart';
 import '../models/subscription.dart';
 import '../utils/money.dart';
 import '../utils/payment_methods.dart';
+import '../utils/price_change.dart';
 import 'credit_card_service.dart';
 import 'currency_service.dart';
 
@@ -170,7 +171,11 @@ class ExportService {
             pw.SizedBox(height: 24),
 
             // Price changes section (only if any exist)
-            ..._buildPdfPriceChanges(subscriptions, displayCurrency),
+            ..._buildPdfPriceChanges(
+              subscriptions,
+              currencyService,
+              exchangeRates,
+            ),
 
             // Category breakdown
             _buildPdfCategoryBreakdown(categorySpend, totalMonthlySpend, displayCurrency),
@@ -319,7 +324,10 @@ class ExportService {
         priceHistoryStr = sub.priceHistory!.map((entry) {
           final price = roundCents((entry['price'] as num).toDouble()).toStringAsFixed(2);
           final date = DateTime.parse(entry['date'] as String);
-          return '$price@${DateFormat('yyyy-MM-dd').format(date)}';
+          final currency = entry['currency'] as String?;
+          final unit =
+              currency == null || currency == sub.currency ? '' : ' $currency';
+          return '$price$unit@${DateFormat('yyyy-MM-dd').format(date)}';
         }).join('; ');
       }
 
@@ -776,7 +784,8 @@ class ExportService {
   /// Build PDF price changes section (returns empty list if no price changes exist)
   List<pw.Widget> _buildPdfPriceChanges(
     List<Subscription> subscriptions,
-    String displayCurrency,
+    CurrencyService currencyService,
+    ExchangeRateCache? exchangeRates,
   ) {
     final subsWithChanges = subscriptions.where((s) => s.hasPriceHistory).toList();
     if (subsWithChanges.isEmpty) return [];
@@ -833,15 +842,28 @@ class ExportService {
               ...subsWithChanges.map((sub) {
                 final oldPrice = (sub.lastPriceChange!['price'] as num).toDouble();
                 final changeDate = DateTime.parse(sub.lastPriceChange!['date'] as String);
-                final changePercent = sub.lastPriceChangePercent;
-                final symbol = _getPdfSafeSymbol(sub.currency);
+                final changePercent = lastPriceChangeOf(
+                  sub,
+                  currencyService: currencyService,
+                  rates: exchangeRates,
+                )?.percent;
 
                 return pw.TableRow(
                   children: [
                     _buildTableCell(sub.name),
-                    _buildTableCell(formatMoney(oldPrice, symbol)),
-                    _buildTableCell(formatMoney(sub.price, symbol)),
-                    _buildTableCell('${changePercent >= 0 ? '+' : ''}${changePercent.toStringAsFixed(1)}%'),
+                    _buildTableCell(
+                      _formatPdfAmount(
+                        oldPrice,
+                        sub.lastPriceChange!['currency'] as String? ??
+                            sub.currency,
+                      ),
+                    ),
+                    _buildTableCell(_formatPdfAmount(sub.price, sub.currency)),
+                    _buildTableCell(
+                      changePercent == null
+                          ? '-'
+                          : '${changePercent >= 0 ? '+' : ''}${changePercent.toStringAsFixed(1)}%',
+                    ),
                     _buildTableCell(DateFormat.MMMd().format(changeDate)),
                   ],
                 );

@@ -167,13 +167,13 @@ class DatabaseService {
   }
 
   /// Archive a subscription (soft delete)
-  Future<void> archiveSubscription(String id) async {
+  Future<void> archiveSubscription(String id, {DateTime? endedOn}) async {
     try {
       final subscription = _box.get(id);
       if (subscription != null) {
         final updated = subscription.copyWith(
           isArchived: true,
-          archivedAt: clock.now(),
+          archivedAt: endedOn ?? clock.now(),
         );
         await _box.put(id, updated);
       }

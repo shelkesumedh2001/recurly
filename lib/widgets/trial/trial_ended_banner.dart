@@ -7,6 +7,7 @@ import '../../models/subscription.dart';
 import '../../providers/subscription_providers.dart';
 import '../../providers/trial_providers.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/billing_cycle.dart';
 import '../app_toast.dart';
 
 /// One card per ended trial the user hasn't confirmed yet.
@@ -68,7 +69,13 @@ class _TrialEndedCardState extends ConsumerState<_TrialEndedCard> {
     // disposed by the time the toast's Undo runs.
     final notifier = ref.read(subscriptionProvider.notifier);
     await _run(() async {
-      await notifier.archiveSubscription(sub.id);
+      // Cancelling a trial means its first paid bill never came, so the sub
+      // ends the day before that bill.
+      final trialEnd = sub.trialEndDate;
+      await notifier.archiveSubscription(
+        sub.id,
+        endedOn: trialEnd == null ? null : addCalendarDays(trialEnd, -1),
+      );
       showAppToast(
         '${sub.name} archived',
         actionLabel: 'Undo',
@@ -101,7 +108,7 @@ class _TrialEndedCardState extends ConsumerState<_TrialEndedCard> {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
       decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+        color: theme.colorScheme.primary.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(
           color: theme.colorScheme.primary.withValues(alpha: 0.18),

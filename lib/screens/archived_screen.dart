@@ -5,6 +5,7 @@ import '../models/subscription.dart';
 import '../providers/category_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../utils/adaptive.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/category/category_icon.dart';
 import '../widgets/common/app_empty_state.dart';
 
@@ -14,6 +15,8 @@ class ArchivedScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    // Reloaded after every archive, restore and delete.
+    ref.watch(subscriptionProvider);
     final databaseService = ref.watch(databaseServiceProvider);
     final archivedSubscriptions = databaseService.getArchivedSubscriptions();
 
@@ -99,30 +102,18 @@ class _ArchivedCard extends ConsumerWidget {
         }
       },
       onDismissed: (direction) async {
+        final notifier = ref.read(subscriptionProvider.notifier);
         if (direction == DismissDirection.endToStart) {
-          // Delete permanently
-          await ref.read(databaseServiceProvider).deleteSubscription(subscription.id);
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('${subscription.name} deleted permanently'),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          }
+          // Through the notifier, so the cloud copy goes too: a local delete
+          // alone is undone by the next sync.
+          await notifier.deleteSubscription(subscription.id);
+          showAppToast('${subscription.name} deleted permanently');
         } else {
           // Unarchive — go through the notifier so updatedAt bumps and
           // the change syncs to Firestore (otherwise the next remote tick
           // would re-archive it on signed-in devices).
-          await ref.read(subscriptionProvider.notifier).unarchiveSubscription(subscription.id);
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('${subscription.name} restored'),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          }
+          await notifier.unarchiveSubscription(subscription.id);
+          showAppToast('${subscription.name} restored');
         }
       },
       child: Container(

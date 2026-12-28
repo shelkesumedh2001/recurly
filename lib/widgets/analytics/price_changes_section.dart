@@ -6,7 +6,7 @@ import '../../models/subscription.dart';
 import '../../providers/analytics_providers.dart';
 import '../../providers/currency_providers.dart';
 import '../../theme/app_tokens.dart';
-import '../../utils/money.dart';
+import '../../utils/price_change.dart';
 
 class PriceChangesSection extends ConsumerStatefulWidget {
   const PriceChangesSection({super.key});
@@ -138,26 +138,38 @@ class _PriceChangesSectionState extends ConsumerState<PriceChangesSection>
   }
 }
 
-class _PriceChangeCard extends StatelessWidget {
+class _PriceChangeCard extends ConsumerWidget {
   const _PriceChangeCard({required this.subscription});
 
   final Subscription subscription;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final lastChange = subscription.lastPriceChange!;
     final oldPrice = (lastChange['price'] as num).toDouble();
     final changeDate = DateTime.parse(lastChange['date'] as String);
-    final changeAmount = subscription.price - oldPrice;
-    final changePercent = subscription.lastPriceChangePercent;
-    final isIncrease = changeAmount > 0;
+    final currencyService = ref.watch(currencyServiceProvider);
+    // Null when the old price can't be compared yet (no exchange rate).
+    final change = lastPriceChangeOf(
+      subscription,
+      currencyService: currencyService,
+      rates: ref.watch(exchangeRatesProvider).value,
+    );
+    final percent = change?.percent;
+    final isIncrease = change != null && change.amount > 0;
+    final sign = isIncrease ? '+' : '';
 
-    final color = isIncrease ? AppTokens.of(context).danger : AppTokens.of(context).success;
+    final color = change == null
+        ? theme.colorScheme.onSurfaceVariant
+        : isIncrease
+            ? AppTokens.of(context).danger
+            : AppTokens.of(context).success;
 
-    // Format old price with its currency symbol
-    final symbol = subscription.currencySymbol;
-
+    final oldText = currencyService.formatAmount(
+      oldPrice,
+      lastChange['currency'] as String? ?? subscription.currency,
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
@@ -201,7 +213,7 @@ class _PriceChangeCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${formatMoney(oldPrice, symbol)} → ${formatMoney(subscription.price, symbol)}',
+                  '$oldText → ${subscription.formatAmount(subscription.price)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                   ),
@@ -220,19 +232,22 @@ class _PriceChangeCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '${isIncrease ? '+' : ''}${formatMoney(changeAmount, symbol)}',
+                change == null
+                    ? '—'
+                    : '$sign${subscription.formatAmount(change.amount)}',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: color,
                 ),
               ),
-              Text(
-                '${isIncrease ? '+' : ''}${changePercent.toStringAsFixed(1)}%',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w500,
+              if (percent != null)
+                Text(
+                  '$sign${percent.toStringAsFixed(1)}%',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
             ],
           ),
         ],

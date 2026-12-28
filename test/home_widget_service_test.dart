@@ -113,6 +113,14 @@ void main() {
     expect(_day(s, '2026-12-14')['hasBills'], isFalse);
   });
 
+  test('a yearly bill within the schedule is followed by the next one', () {
+    final s = _schedule(
+      [_sub('Domain', 15, DateTime(2026, 1, 10), cycle: BillingCycle.yearly)],
+      DateTime(2027, 1, 1),
+    );
+    expect(_bills(s), ['2027-01-10 Domain 15.00', '2028-01-10 Domain 15.00']);
+  });
+
   test('counts my share, stops at the archive day, skips deleted', () {
     final s = _schedule(
       [

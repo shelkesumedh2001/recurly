@@ -248,6 +248,7 @@ void main() {
               subs,
             ),
           ),
+          datedArchivedProvider.overrideWithValue(const []),
           creditCardsProvider.overrideWith(
             (ref) => _StubCreditCardNotifier(CreditCardService(), ref, cards),
           ),

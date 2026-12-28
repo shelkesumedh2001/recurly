@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/sync_status.dart';
 import '../services/currency_service.dart';
-import '../services/database_service.dart';
 import '../services/sync_service.dart';
 import 'auth_providers.dart';
 import 'currency_providers.dart';
@@ -41,6 +40,9 @@ final isSyncEnabledProvider = Provider<bool>((ref) {
   return ref.watch(isSignedInProvider);
 });
 
+/// Whether a sync has brought in the account's data since the app started.
+final firstSyncDoneProvider = StateProvider<bool>((ref) => false);
+
 /// Reactive sync initialization — auto-initializes sync when user signs in
 final syncInitProvider = Provider<void>((ref) {
   final user = ref.watch(currentFirebaseUserProvider);
@@ -53,35 +55,20 @@ final syncInitProvider = Provider<void>((ref) {
   unawaited(ref.read(authServiceProvider).ensureProfileWithRetry(user));
 
   // Initialize sync (pulls data from Firestore into Hive)
-  syncService.initialize(user.uid).then((_) {
+  syncService.initialize(user.uid).then((_) async {
     // Force reload subscriptions after sync completes
-    ref.read(subscriptionProvider.notifier).loadSubscriptions();
+    final subscriptions = ref.read(subscriptionProvider.notifier)
+      ..rebuildReminders();
+    await subscriptions.loadSubscriptions();
+    ref.read(firstSyncDoneProvider.notifier).state = true;
     debugPrint('Sync initialized reactively for ${user.uid}');
 
-    // Auto-detect display currency if it doesn't match any subscription currency
-    final currentCurrency = ref.read(displayCurrencyProvider);
-    final subs = DatabaseService().getActiveSubscriptions();
-    if (subs.isNotEmpty) {
-      final subCurrencies = subs.map((s) => s.currency).toSet();
-      if (!subCurrencies.contains(currentCurrency)) {
-        // Display currency doesn't match any subscription — switch to most common
-        final counts = <String, int>{};
-        for (final sub in subs) {
-          counts[sub.currency] = (counts[sub.currency] ?? 0) + 1;
-        }
-        final sorted = counts.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
-        final detected = sorted.first.key;
-        ref.read(displayCurrencyProvider.notifier).setCurrency(detected);
-        debugPrint('Auto-set display currency to $detected after sync');
-      }
-    }
+    ref.read(displayCurrencyProvider.notifier).detectFromSubscriptions();
 
     // Fetch exchange rates so currency conversion works
-    CurrencyService().getRates().then((_) {
-      // Invalidate to trigger UI rebuild with rates
-      ref.invalidate(exchangeRatesProvider);
-    });
+    await CurrencyService().getRates();
+    // Invalidate to trigger UI rebuild with rates
+    ref.invalidate(exchangeRatesProvider);
   });
 });
 

@@ -9,7 +9,6 @@ import '../providers/budget_providers.dart';
 import '../providers/category_providers.dart';
 import '../providers/currency_providers.dart';
 import '../utils/adaptive.dart';
-import '../utils/money.dart';
 import '../widgets/budget/budget_progress_bar.dart';
 import '../widgets/category/category_icon.dart';
 
@@ -26,11 +25,21 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    final settings = ref.read(budgetSettingsProvider);
-    if (settings.overallMonthlyBudget != null) {
-      _overallBudgetController.text = settings.overallMonthlyBudget!.toStringAsFixed(0);
-    }
+    final budget =
+        ref.read(displayBudgetProvider).settings.overallMonthlyBudget;
+    if (budget != null) _overallBudgetController.text = _editable(budget);
   }
+
+  /// [amount] for a text field: no needless ".00", but never without cents
+  /// it has.
+  static String _editable(double amount) {
+    final text = amount.toStringAsFixed(2);
+    return text.endsWith('.00') ? text.substring(0, text.length - 3) : text;
+  }
+
+  String _money(double amount) => ref
+      .read(currencyServiceProvider)
+      .formatAmount(amount, ref.read(displayCurrencyProvider));
 
   @override
   void dispose() {
@@ -41,7 +50,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final settings = ref.watch(budgetSettingsProvider);
+    final settings = ref.watch(displayBudgetProvider).settings;
     final budgetStatus = ref.watch(budgetStatusProvider);
     final usage = ref.watch(budgetUsageProvider);
     final remaining = ref.watch(remainingBudgetProvider);
@@ -72,7 +81,6 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
                 usage ?? 0,
                 remaining,
                 totalSpend,
-                currencySymbol,
               ),
               const SizedBox(height: 24),
             ],
@@ -277,7 +285,6 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
     double usage,
     double? remaining,
     double totalSpend,
-    String currencySymbol,
   ) {
     final theme = Theme.of(context);
 
@@ -346,7 +353,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                formatMoney(totalSpend, currencySymbol),
+                _money(totalSpend),
                 style: theme.textTheme.headlineLarge?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -355,7 +362,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  'of $currencySymbol${settings.overallMonthlyBudget!.toStringAsFixed(0)}',
+                  'of ${_money(settings.overallMonthlyBudget!)}',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                   ),
@@ -373,8 +380,8 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
           if (remaining != null)
             Text(
               remaining >= 0
-                  ? '${formatMoney(remaining, currencySymbol)} remaining'
-                  : '${formatMoney(remaining.abs(), currencySymbol)} over budget',
+                  ? '${_money(remaining)} remaining'
+                  : '${_money(remaining.abs())} over budget',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: statusColor,
                 fontWeight: FontWeight.w500,
@@ -417,8 +424,8 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
         subtitle: hasSpend || hasBudget
             ? Text(
                 hasBudget
-                    ? '${formatMoney(spend, currencySymbol)} / $currencySymbol${budget.toStringAsFixed(0)}'
-                    : '${formatMoney(spend, currencySymbol)} spent',
+                    ? '${_money(spend)} / ${_money(budget)}'
+                    : '${_money(spend)} spent',
               )
             : const Text('No subscriptions'),
         trailing: TextButton(
@@ -436,7 +443,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
     String currencySymbol,
   ) {
     final controller = TextEditingController(
-      text: currentBudget?.toStringAsFixed(0) ?? '',
+      text: currentBudget == null ? '' : _editable(currentBudget),
     );
 
     showDialog(

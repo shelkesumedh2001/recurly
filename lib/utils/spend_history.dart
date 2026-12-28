@@ -57,6 +57,23 @@ class MonthSpend {
   return (price: sub.price, currency: sub.currency);
 }
 
+/// The days [sub] bills on from [start] through [end].
+///
+/// Archived subs bill up to the day they were archived; those without a
+/// recorded day (archived before 1.0.6) and deleted subs have none, as
+/// there's no recorded end to stop at.
+List<DateTime> billedDates(Subscription sub, DateTime start, DateTime end) {
+  if (sub.deletedAt != null) return const [];
+  var last = end;
+  if (sub.isArchived) {
+    final archivedAt = sub.archivedAt;
+    if (archivedAt == null) return const [];
+    final day = DateTime(archivedAt.year, archivedAt.month, archivedAt.day);
+    if (day.isBefore(last)) last = day;
+  }
+  return sub.renewalsInRange(start, last);
+}
+
 /// Actual bills per calendar month for the [months] months ending with the
 /// month containing [now], oldest first.
 ///
@@ -65,9 +82,7 @@ class MonthSpend {
 /// at what it cost on that day. Bills before a subscription's first bill
 /// date don't exist, so history starts where the user's data does.
 ///
-/// Archived subs count up to the day they were archived ([Subscription.archivedAt]);
-/// archived subs without that date (archived before 1.0.6) and deleted
-/// subs are skipped — there's no recorded end to stop their history at.
+/// See [billedDates] for how archived and deleted subs count.
 List<MonthSpend> computeSpendHistory({
   required List<Subscription> subscriptions,
   required DateTime now,
@@ -85,17 +100,7 @@ List<MonthSpend> computeSpendHistory({
     final byCategory = <UnifiedCategory, double>{};
 
     for (final sub in subscriptions) {
-      if (sub.deletedAt != null) continue;
-      var lastDay = end;
-      if (sub.isArchived) {
-        final archivedAt = sub.archivedAt;
-        if (archivedAt == null) continue;
-        final archivedDay =
-            DateTime(archivedAt.year, archivedAt.month, archivedAt.day);
-        if (archivedDay.isBefore(start)) continue;
-        if (archivedDay.isBefore(lastDay)) lastDay = archivedDay;
-      }
-      for (final billDate in sub.renewalsInRange(start, lastDay)) {
+      for (final billDate in billedDates(sub, start, end)) {
         final charge = priceOn(sub, billDate);
         if (charge.price <= 0) continue;
         // My share of the bill; 1 for unsplit subs.

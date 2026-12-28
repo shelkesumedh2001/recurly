@@ -22,10 +22,8 @@ import '../providers/subscription_providers.dart';
 import '../providers/sync_providers.dart';
 import '../providers/theme_providers.dart';
 import '../services/backup_service.dart';
-import '../services/credit_card_service.dart';
 import '../services/database_service.dart';
 import '../services/notification_service.dart';
-import '../services/preferences_service.dart';
 import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
 import '../utils/changelog.dart';
@@ -246,14 +244,7 @@ class SettingsScreen extends ConsumerWidget {
 
     // Restored subs need reminders; best-effort.
     try {
-      final prefs = PreferencesService().getPreferences();
-      if (prefs.notificationsEnabled) {
-        await NotificationService().rescheduleAllNotifications(
-          DatabaseService().getActiveSubscriptions(),
-          prefs,
-          cards: CreditCardService().getAllCards(),
-        );
-      }
+      await NotificationService().rescheduleAllNotifications();
     } catch (_) {}
 
     // Signed-in users: push the restored data (updatedAt was bumped, so
@@ -276,16 +267,18 @@ class SettingsScreen extends ConsumerWidget {
 
   Widget _buildBudgetCard(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final settings = ref.watch(budgetSettingsProvider);
+    final settings = ref.watch(displayBudgetProvider).settings;
     final status = ref.watch(budgetStatusProvider);
     final displayCurrency = ref.watch(displayCurrencyProvider);
-    final currencySymbol = CurrencyInfo.getSymbol(displayCurrency);
 
     String subtitle;
     Widget? trailing;
 
     if (settings.hasBudget) {
-      subtitle = '$currencySymbol${settings.overallMonthlyBudget!.toStringAsFixed(0)}/month';
+      final limit = ref
+          .watch(currencyServiceProvider)
+          .formatAmount(settings.overallMonthlyBudget!, displayCurrency);
+      subtitle = '$limit/month';
       if (status == BudgetStatus.warning || status == BudgetStatus.exceeded) {
         trailing = Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

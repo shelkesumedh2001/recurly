@@ -1,0 +1,35 @@
+import '../models/exchange_rate.dart';
+import '../models/subscription.dart';
+import '../services/currency_service.dart';
+import 'money.dart';
+
+/// The last price change of a sub, both prices in its current currency.
+class PriceChange {
+  const PriceChange({required this.from, required this.to});
+
+  final double from;
+  final double to;
+
+  double get amount => roundMoney(to - from);
+
+  /// Null when it was free before (a percentage of nothing is meaningless).
+  double? get percent => from > 0 ? (to - from) / from * 100 : null;
+}
+
+/// The last price change of [sub], or null when the old price was in another
+/// currency and the exchange rate is missing.
+PriceChange? lastPriceChangeOf(
+  Subscription sub, {
+  required CurrencyService currencyService,
+  required ExchangeRateCache? rates,
+}) {
+  final last = sub.lastPriceChange;
+  if (last == null) return null;
+  final from = currencyService.convertOrNull(
+    amount: (last['price'] as num).toDouble(),
+    from: last['currency'] as String? ?? sub.currency,
+    to: sub.currency,
+    rates: rates,
+  );
+  return from == null ? null : PriceChange(from: from, to: sub.price);
+}

@@ -1,9 +1,10 @@
 import 'package:clock/clock.dart';
 import 'package:hive/hive.dart';
 
-import '../utils/billing_cycle.dart';
+import '../utils/billing_cycle.dart' as cycles;
 import '../utils/money.dart';
 import 'enums.dart';
+import 'exchange_rate.dart';
 
 part 'subscription.g.dart';
 
@@ -193,21 +194,6 @@ class Subscription extends HiveObject { // For recently deleted feature
   Map<String, dynamic>? get lastPriceChange =>
       hasPriceHistory ? priceHistory!.last : null;
 
-  /// The amount of the last price change (current price minus last recorded price)
-  double get lastPriceChangeAmount {
-    if (!hasPriceHistory) return 0;
-    final oldPrice = (lastPriceChange!['price'] as num).toDouble();
-    return price - oldPrice;
-  }
-
-  /// The percentage of the last price change
-  double get lastPriceChangePercent {
-    if (!hasPriceHistory) return 0;
-    final oldPrice = (lastPriceChange!['price'] as num).toDouble();
-    if (oldPrice == 0) return 0;
-    return ((price - oldPrice) / oldPrice) * 100;
-  }
-
   /// Calculate the next bill date based on billing cycle.
   ///
   /// For trial subscriptions, billing doesn't start at `firstBillDate` — it
@@ -219,85 +205,52 @@ class Subscription extends HiveObject { // For recently deleted feature
     final now = clock.now();
     final today = DateTime(now.year, now.month, now.day);
 
-    // Trial path: billing chain anchors on trialEndDate, not firstBillDate.
-    if (isFreeTrial && trialEndDate != null) {
-      final trialEnd = DateTime(
-        trialEndDate!.year,
-        trialEndDate!.month,
-        trialEndDate!.day,
-      );
-      if (!trialEnd.isBefore(today)) {
-        // Trial is still active (or ends today) — first bill is on trial-end.
-        return trialEnd;
-      }
-      // Trial already ended; advance from trial-end by one or more cycles.
-      var nextDate = trialEnd;
-      while (!nextDate.isAfter(today)) {
-        nextDate = addOneCycle(billingCycle, nextDate, customDays: customDays);
-      }
-      return nextDate;
+    // A trial that is still active (or ends today) bills first on trial end.
+    if (isFreeTrial &&
+        trialEndDate != null &&
+        !_billAnchor.isBefore(today)) {
+      return _billAnchor;
     }
 
-    var nextDate = DateTime(firstBillDate.year, firstBillDate.month, firstBillDate.day);
-
-    // If start date is in the future, return it directly
-    if (nextDate.isAfter(today)) {
-      return nextDate;
-    }
-
-    // Keep adding billing cycles until we're in the future.
-    // The firstBillDate represents when the subscription started (initial payment),
-    // so the NEXT renewal is always at least one billing cycle after that.
-    // If firstBillDate is today, the next renewal is one cycle from now.
-    while (!nextDate.isAfter(today)) {
-      nextDate = addOneCycle(billingCycle, nextDate, customDays: customDays);
-    }
-
-    return nextDate;
+    // firstBillDate is when the subscription started (the initial payment),
+    // so a sub starting today renews one cycle from now.
+    return billsFrom(cycles.addCalendarDays(today, 1)).first;
   }
+
+  /// The day the billing chain starts: [firstBillDate], or the trial end for
+  /// free trials, where the first charge lands.
+  DateTime get _billAnchor {
+    final start =
+        isFreeTrial && trialEndDate != null ? trialEndDate! : firstBillDate;
+    return DateTime(start.year, start.month, start.day);
+  }
+
+  /// The day of the month a monthly sub bills on. [nextBillDate] can show an
+  /// earlier day in a short month.
+  int get billingDay => _billAnchor.day;
+
+  /// Every bill on or after [from] (a date without a time), in order and
+  /// without end.
+  Iterable<DateTime> billsFrom(DateTime from) => cycles.billsFrom(
+        billingCycle,
+        _billAnchor,
+        from,
+        customDays: customDays,
+      );
 
   /// Projected bill dates from [nextBillDate] through [end] (inclusive),
   /// honoring the billing cycle — including custom day counts, which
   /// callers hand-rolling "+1 month" math get wrong.
-  List<DateTime> upcomingRenewals(DateTime end) {
-    final dates = <DateTime>[];
-    var next = nextBillDate;
-    while (!next.isAfter(end)) {
-      dates.add(next);
-      next = addOneCycle(billingCycle, next, customDays: customDays);
-    }
-    return dates;
-  }
+  List<DateTime> upcomingRenewals(DateTime end) =>
+      billsFrom(nextBillDate).takeWhile((bill) => !bill.isAfter(end)).toList();
 
   /// Bill dates that fall inside [start, end] (both inclusive), walking
   /// the billing chain from its anchor — [firstBillDate] (the initial
   /// payment) or, for free trials, the trial-end date where the first
   /// charge lands. Unlike [upcomingRenewals] this also reconstructs
   /// charges already in the past.
-  List<DateTime> renewalsInRange(DateTime start, DateTime end) {
-    final DateTime anchor;
-    if (isFreeTrial && trialEndDate != null) {
-      anchor = DateTime(
-        trialEndDate!.year,
-        trialEndDate!.month,
-        trialEndDate!.day,
-      );
-    } else {
-      anchor = DateTime(
-        firstBillDate.year,
-        firstBillDate.month,
-        firstBillDate.day,
-      );
-    }
-
-    final dates = <DateTime>[];
-    var next = anchor;
-    while (!next.isAfter(end)) {
-      if (!next.isBefore(start)) dates.add(next);
-      next = addOneCycle(billingCycle, next, customDays: customDays);
-    }
-    return dates;
-  }
+  List<DateTime> renewalsInRange(DateTime start, DateTime end) =>
+      billsFrom(start).takeWhile((bill) => !bill.isAfter(end)).toList();
 
   /// What one renewal actually charges: the price, or the post-trial
   /// price for free trials (0 if unknown — free means free).
@@ -305,12 +258,8 @@ class Subscription extends HiveObject { // For recently deleted feature
       isFreeTrial ? (priceAfterTrial ?? price) : price;
 
   /// Days until the next renewal
-  int get daysUntilRenewal {
-    final now = clock.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final next = DateTime(nextBillDate.year, nextBillDate.month, nextBillDate.day);
-    return next.difference(today).inDays;
-  }
+  int get daysUntilRenewal =>
+      cycles.calendarDaysBetween(clock.now(), nextBillDate);
 
   /// What this sub costs per bill right now: [price] during a trial (or
   /// for a normal sub), the post-trial price once the trial has ended.
@@ -345,20 +294,7 @@ class Subscription extends HiveObject { // For recently deleted feature
   }
 
   /// Currency symbol helper
-  String get currencySymbol {
-    switch (currency) {
-      case 'USD':
-        return '\$';
-      case 'EUR':
-        return '€';
-      case 'GBP':
-        return '£';
-      case 'INR':
-        return '₹';
-      default:
-        return '\$';
-    }
-  }
+  String get currencySymbol => CurrencyInfo.getSymbol(currency);
 
   /// Formatted price string (what's billed now — see [currentPrice]).
   String get formattedPrice => formatAmount(currentPrice);
@@ -480,10 +416,7 @@ class Subscription extends HiveObject { // For recently deleted feature
   /// Days until trial ends (for free trials)
   int get daysUntilTrialEnds {
     if (!isFreeTrial || trialEndDate == null) return -1;
-    final now = clock.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final end = DateTime(trialEndDate!.year, trialEndDate!.month, trialEndDate!.day);
-    return end.difference(today).inDays;
+    return cycles.calendarDaysBetween(clock.now(), trialEndDate!);
   }
 
   /// The sub as a regular paid subscription after its trial: billed at

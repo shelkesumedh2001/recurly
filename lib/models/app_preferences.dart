@@ -23,6 +23,7 @@ class AppPreferences extends HiveObject {
     this.sessionCount = 0,
     this.reviewRequested = false,
     this.householdShareAll = true,
+    this.displayCurrencyChosen = false,
   });
 
   /// Master switch for all notifications
@@ -127,6 +128,11 @@ class AppPreferences extends HiveObject {
   @HiveField(16, defaultValue: true)
   bool householdShareAll;
 
+  /// Whether the user picked [displayCurrency] themselves. Until then it
+  /// follows the currency most of their subscriptions are in.
+  @HiveField(17, defaultValue: false)
+  bool displayCurrencyChosen;
+
   /// Create copy with updated fields
   AppPreferences copyWith({
     bool? notificationsEnabled,
@@ -146,6 +152,7 @@ class AppPreferences extends HiveObject {
     int? sessionCount,
     bool? reviewRequested,
     bool? householdShareAll,
+    bool? displayCurrencyChosen,
   }) {
     return AppPreferences(
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
@@ -169,6 +176,8 @@ class AppPreferences extends HiveObject {
       sessionCount: sessionCount ?? this.sessionCount,
       reviewRequested: reviewRequested ?? this.reviewRequested,
       householdShareAll: householdShareAll ?? this.householdShareAll,
+      displayCurrencyChosen:
+          displayCurrencyChosen ?? this.displayCurrencyChosen,
     );
   }
 }

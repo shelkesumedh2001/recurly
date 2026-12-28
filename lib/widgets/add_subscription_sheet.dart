@@ -77,6 +77,10 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   /// lighting up after tapping 31 reads as a broken tap. Null when the
   /// date came from the picker or edit-mode seeding.
   int? _pickedChipDay;
+
+  /// [_pickedChipDay] as edit mode was opened: the day the stored anchor
+  /// bills on.
+  int? _initialChipDay;
   String? _selectedCurrency;
   bool _isLoading = false;
   bool _showTemplates = true;
@@ -128,6 +132,10 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
       // stored anchor — rather than the anchor itself.
       _initialNextBillDate = sub.nextBillDate;
       _nextBillDate = _initialNextBillDate;
+      if (sub.billingCycle == BillingCycle.monthly) {
+        _initialChipDay = sub.billingDay;
+        _pickedChipDay = _initialChipDay;
+      }
       _selectedCurrency = sub.currency;
       _logoUrl = sub.logoUrl;
       _templateColor = sub.color;
@@ -141,6 +149,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
       // Trial fields
       _isFreeTrial = sub.isFreeTrial;
       _trialEndDate = sub.trialEndDate;
+      _showTrialLengthInDays();
       if (sub.priceAfterTrial != null) {
         _priceAfterTrialController.text = sub.priceAfterTrial.toString();
       }
@@ -174,15 +183,36 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
         end = DateTime(today.year, today.month, today.day + _trialDurationValue);
         break;
       case _TrialDurationUnit.months:
-        end = DateTime(today.year, today.month + _trialDurationValue, today.day);
+        // A short month ends the trial on its last day, not in the next one.
+        end = occurrenceInMonth(
+          today.year,
+          today.month + _trialDurationValue,
+          today.day,
+        );
         break;
       case _TrialDurationUnit.years:
-        end = DateTime(today.year + _trialDurationValue, today.month, today.day);
+        end = occurrenceInMonth(
+          today.year + _trialDurationValue,
+          today.month,
+          today.day,
+        );
         break;
     }
     setState(() {
       _trialEndDate = end;
     });
+  }
+
+  /// Make the trial length fields say what [_trialEndDate] says, after it was
+  /// set by other means than those fields.
+  void _showTrialLengthInDays() {
+    final end = _trialEndDate;
+    if (end == null) return;
+    final days = calendarDaysBetween(_today, end);
+    if (days <= 0) return;
+    _trialDurationValue = days;
+    _trialDurationUnit = _TrialDurationUnit.days;
+    _trialDurationController.text = '$days';
   }
 
   @override
@@ -685,7 +715,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           ),
         ),
         SizedBox(
-          height: 38,
+          height: 48,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: 31,
@@ -717,9 +747,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   /// "in 6 days" / "tomorrow" — turns an abstract date into the thing the
   /// user is checking for.
   String _relativeBillDescription(DateTime date) {
-    final days = DateTime(date.year, date.month, date.day)
-        .difference(_today)
-        .inDays;
+    final days = calendarDaysBetween(_today, date);
     if (days <= 1) return 'Bills tomorrow';
     return 'Bills in $days days';
   }
@@ -744,13 +772,23 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   /// cycle`. Past that, the anchor is itself still in the future and gets
   /// returned as-is, landing a cycle early. Below tomorrow, the walk
   /// overshoots past today. Both bounds are pinned in billing_cycle_test.
-  DateTime get _earliestBillDate => _today.add(const Duration(days: 1));
+  DateTime get _earliestBillDate => addCalendarDays(_today, 1);
 
-  DateTime get _latestBillDate => addOneCycle(
-        _selectedBillingCycle,
-        _today,
-        customDays: _currentCustomDays,
-      );
+  DateTime get _latestBillDate {
+    final latest = addOneCycle(
+      _selectedBillingCycle,
+      _today,
+      customDays: _currentCustomDays,
+    );
+    // On the last day of a short month, the next bill can fall on any later
+    // day of the target month: Apr 30 to May 31 is still one cycle.
+    final byMonth = _selectedBillingCycle == BillingCycle.monthly ||
+        _selectedBillingCycle == BillingCycle.yearly;
+    if (byMonth && _today.day == daysInMonth(_today.year, _today.month)) {
+      return DateTime(latest.year, latest.month + 1, 0);
+    }
+    return latest;
+  }
 
   bool _isSelectableBillDate(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
@@ -771,6 +809,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
     if (existing == null || _isFreeTrial || existing.isFreeTrial) return false;
     return _nextBillDate != null &&
         _nextBillDate == _initialNextBillDate &&
+        _pickedChipDay == _initialChipDay &&
         _selectedBillingCycle == existing.billingCycle &&
         _currentCustomDays == existing.customDays;
   }
@@ -801,9 +840,10 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
     if (picked != null) {
       setState(() {
+        // Picker choice supersedes any chip tap; confirming the date that
+        // was already there changes nothing.
+        if (picked != _nextBillDate) _pickedChipDay = null;
         _nextBillDate = picked;
-        // Picker choice supersedes any chip tap.
-        _pickedChipDay = null;
       });
     }
   }
@@ -859,6 +899,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           _selectedBillingCycle,
           _nextBillDate!,
           customDays: customDays,
+          billingDay: _pickedChipDay,
         );
       }
 
@@ -1030,7 +1071,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                     _isFreeTrial = value;
                     if (value && _trialEndDate == null) {
                       // Default to 7 days from now
-                      _trialEndDate = clock.now().add(const Duration(days: 7));
+                      _trialEndDate = addCalendarDays(_today, 7);
                     }
                     // Switching a trial OFF un-hides the next-bill field,
                     // which for an edited trial was seeded from the trial
@@ -1065,6 +1106,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                     keyboardType: TextInputType.number,
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(3),
                     ],
                     onChanged: (value) {
                       final parsed = int.tryParse(value);
@@ -1079,6 +1121,8 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                 Expanded(
                   flex: 3,
                   child: DropdownButtonFormField<_TrialDurationUnit>(
+                    // Picking a date by hand switches the unit to days.
+                    key: ValueKey(_trialDurationUnit),
                     initialValue: _trialDurationUnit,
                     decoration: const InputDecoration(
                       labelText: 'Unit',
@@ -1174,18 +1218,24 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
   /// Select trial end date
   Future<void> _selectTrialEndDate(BuildContext context) async {
-    final now = clock.now();
+    // The current end can lie in the past (editing an ended trial) or years
+    // out (typed as a length); the picker needs it inside its range.
+    final last = DateTime(_today.year + 5, _today.month, _today.day);
+    var initial = _trialEndDate ?? addCalendarDays(_today, 7);
+    if (initial.isBefore(_today)) initial = _today;
+    if (initial.isAfter(last)) initial = last;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _trialEndDate ?? now.add(const Duration(days: 7)),
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 365)),
+      initialDate: initial,
+      firstDate: _today,
+      lastDate: last,
       helpText: 'When does the trial end?',
     );
 
     if (picked != null) {
       setState(() {
         _trialEndDate = picked;
+        _showTrialLengthInDays();
       });
     }
   }
@@ -1474,7 +1524,7 @@ class _DayChip extends StatelessWidget {
         child: AnimatedContainer(
           duration: AppMotion.of(context, AppMotion.fast),
           curve: AppMotion.curve,
-          width: 38,
+          width: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: isSelected

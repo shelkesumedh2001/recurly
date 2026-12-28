@@ -2,9 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/app_preferences.dart';
-import '../providers/credit_card_providers.dart';
 import '../providers/preferences_providers.dart';
-import '../providers/subscription_providers.dart';
 import '../utils/adaptive.dart';
 
 class NotificationSettingsScreen extends ConsumerWidget {
@@ -492,20 +490,7 @@ class NotificationSettingsScreen extends ConsumerWidget {
 
   Future<void> _rescheduleAll(WidgetRef ref, BuildContext context) async {
     try {
-      final subscriptionsAsync = ref.read(subscriptionProvider);
-      final subscriptions = subscriptionsAsync.value ?? [];
-      final preferences = ref.read(preferencesProvider);
-      final notificationService = ref.read(notificationServiceProvider);
-
-      if (preferences.notificationsEnabled) {
-        await notificationService.rescheduleAllNotifications(
-          subscriptions,
-          preferences,
-          cards: ref.read(creditCardsProvider),
-        );
-      } else {
-        await notificationService.cancelAllNotifications();
-      }
+      await ref.read(notificationServiceProvider).rescheduleAllNotifications();
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

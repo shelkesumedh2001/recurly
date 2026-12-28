@@ -63,6 +63,28 @@ double ownerShareAmount(double price, List<Map<String, dynamic>>? splitWith) {
   return math.max(0, roundCents(roundCents(price) - members));
 }
 
+/// The household's subs with each one listed once: [own] without my copies of
+/// subs [others] list as the original, and [others] without copies of mine.
+({List<Subscription> own, List<Subscription> others}) householdSubs({
+  required List<Subscription> own,
+  required List<Subscription> others,
+  required String? myUid,
+}) {
+  bool isLive(Subscription s) => !s.isArchived && s.deletedAt == null;
+  final theirs = [
+    for (final sub in others)
+      if (isLive(sub) && (myUid == null || sub.ownerUid != myUid)) sub,
+  ];
+  final theirIds = {for (final sub in theirs) sub.id};
+  return (
+    own: [
+      for (final sub in own)
+        if (isLive(sub) && !theirIds.contains(sub.id)) sub,
+    ],
+    others: theirs,
+  );
+}
+
 /// Who pays what across the household, per month: every household sub
 /// counted once at full price from its owner's doc ([monthly] converts it
 /// to the display currency), then divided by the accepted shares. My

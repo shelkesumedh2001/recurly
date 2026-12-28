@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../models/app_preferences.dart';
 import '../models/subscription.dart';
 import '../providers/preferences_providers.dart';
+import '../services/notification_service.dart';
 import '../theme/app_tokens.dart';
 import 'common/app_bottom_sheet.dart';
 
@@ -65,7 +66,7 @@ Future<void> maybeShowNotificationPrimer(
     context,
     builder: (sheetContext) => NotificationPrimerSheet(
       subscription: subscription,
-      leadDescription: leadDescriptionFor(prefs),
+      leadDescription: leadDescriptionFor(prefs, subscription),
     ),
   );
 
@@ -125,16 +126,21 @@ PrimerDecision primerDecision(
   return PrimerDecision.offer;
 }
 
-/// How the primer describes the reminder the user would actually get,
-/// read from their current lead-time preferences rather than hardcoded.
-/// Names the earliest enabled reminder — that's the one that arrives first.
+/// How the primer describes the reminder the user would actually get first
+/// for [subscription], from the same rules that schedule them.
 @visibleForTesting
-String leadDescriptionFor(AppPreferences prefs) {
-  if (prefs.reminder7DaysEnabled) return '7 days before';
-  if (prefs.reminder3DaysEnabled) return '3 days before';
-  if (prefs.reminder1DayEnabled) return 'the day before';
-  if (prefs.reminderOnDayEnabled) return 'on the day';
-  return 'before it bills';
+String leadDescriptionFor(AppPreferences prefs, Subscription subscription) {
+  final reminders = NotificationService.remindersFor(subscription, prefs);
+  if (reminders.isEmpty) return 'before it bills';
+  final first = reminders.first;
+  // Too late for the coming bill: don't promise a reminder for it.
+  final missesNext = first.billDate.isAfter(subscription.nextBillDate);
+  final lead = switch (first.daysBefore) {
+    0 => missesNext ? 'on the day of' : 'on the day',
+    1 => 'the day before',
+    final days => '$days days before',
+  };
+  return missesNext ? '$lead each bill after that' : lead;
 }
 
 /// The primer's contents: a real date from a real subscription, and two

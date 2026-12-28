@@ -179,6 +179,8 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
                   }).toList(),
                   isCurved: true,
                   curveSmoothness: 0.3,
+                  // The curve would dip below 0 before a steep rise.
+                  preventCurveOverShooting: true,
                   color: theme.colorScheme.primary,
                   barWidth: 2.5,
                   isStrokeCapRound: true,

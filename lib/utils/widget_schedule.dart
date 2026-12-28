@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/subscription.dart';
 import '../theme/theme_presets.dart';
+import 'billing_cycle.dart';
 import 'money.dart';
 import 'spend_history.dart';
 
@@ -28,22 +29,13 @@ Map<String, dynamic> buildWidgetSchedule({
 
   final bills = <_Bill>[];
   for (final sub in subscriptions) {
-    if (sub.deletedAt != null) continue;
-
-    var until = end;
-    if (sub.isArchived) {
-      final archived = sub.archivedAt;
-      if (archived == null) continue;
-      until = DateTime(archived.year, archived.month, archived.day);
-      if (until.isAfter(end)) until = end;
-    }
-
-    final dates = sub.renewalsInRange(start, until);
-    // A yearly bill can lie beyond the schedule and still be the next one.
-    if (!sub.isArchived && !dates.any((d) => !d.isBefore(today))) {
-      dates.add(sub.nextBillDate);
-    }
-    for (final date in dates) {
+    final dates = billedDates(sub, start, end);
+    // The first bill beyond the schedule: the next one of a yearly sub, now
+    // or once its bill within the schedule has passed.
+    final beyond = sub.deletedAt == null && !sub.isArchived
+        ? [sub.billsFrom(addCalendarDays(end, 1)).first]
+        : const <DateTime>[];
+    for (final date in [...dates, ...beyond]) {
       final charge = priceOn(sub, date);
       bills.add(
         _Bill(

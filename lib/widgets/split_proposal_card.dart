@@ -8,7 +8,6 @@ import '../providers/auth_providers.dart';
 import '../providers/household_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../services/split_service.dart';
-import '../utils/money.dart';
 
 class SplitProposalCard extends ConsumerStatefulWidget {
   const SplitProposalCard({
@@ -76,14 +75,14 @@ class _SplitProposalCardState extends ConsumerState<SplitProposalCard> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Total: ${formatMoney(p.totalPrice, p.currencySymbol)}'
+                'Total: ${p.formatAmount(p.totalPrice)}'
                 '${p.afterTrial ? ' after trial' : ''}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                 ),
               ),
               Text(
-                'Your share: ${formatMoney(p.partnerShareAmount, p.currencySymbol)} (${p.partnerSharePercent.round()}%)',
+                'Your share: ${p.formatAmount(p.partnerShareAmount)} (${p.partnerSharePercent.round()}%)',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                   color: theme.colorScheme.primary,

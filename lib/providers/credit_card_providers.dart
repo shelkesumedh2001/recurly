@@ -4,7 +4,9 @@ import '../models/credit_card.dart';
 import '../models/subscription.dart';
 import '../services/credit_card_service.dart';
 import '../services/notification_service.dart';
+import '../utils/billing_cycle.dart';
 import '../utils/money.dart';
+import '../utils/spend_history.dart';
 import 'currency_providers.dart';
 import 'preferences_providers.dart';
 import 'subscription_providers.dart';
@@ -112,39 +114,44 @@ final cardByIdProvider = Provider.family<CreditCardInfo?, String?>((ref, id) {
   return null;
 });
 
-/// Active subscriptions charged to a card that renew within its currently
-/// accumulating statement window (after previous cutoff, up to next cutoff).
-final cardStatementSubsProvider =
-    Provider.family<List<Subscription>, String>((ref, cardId) {
+/// One bill on a card statement.
+typedef CardCharge = ({Subscription subscription, DateTime date});
+
+/// Every bill on the card's currently accumulating statement (after the
+/// previous cutoff, up to the next one), in date order: those already charged
+/// as well as those still to come.
+final cardStatementChargesProvider =
+    Provider.family<List<CardCharge>, String>((ref, cardId) {
   final card = ref.watch(cardByIdProvider(cardId));
   if (card == null) return const [];
-  final subs = ref.watch(subscriptionProvider).value ?? [];
-  return subs
-      .where(
-        (sub) =>
-            sub.cardId == cardId &&
-            !sub.isArchived &&
-            sub.deletedAt == null &&
-            card.isInCurrentStatement(sub.nextBillDate),
-      )
-      .toList()
-    ..sort((a, b) => a.nextBillDate.compareTo(b.nextBillDate));
+  final subs = [
+    ...ref.watch(subscriptionProvider).value ?? const <Subscription>[],
+    ...ref.watch(datedArchivedProvider),
+  ];
+  final start = addCalendarDays(card.previousCutoffDate, 1);
+  return [
+    for (final sub in subs)
+      if (sub.cardId == cardId)
+        for (final date in billedDates(sub, start, card.nextCutoffDate))
+          if (priceOn(sub, date).price > 0) (subscription: sub, date: date),
+  ]..sort((a, b) => a.date.compareTo(b.date));
 });
 
-/// Converted total of the card's current-statement renewals, in the
-/// display currency (same conversion path as the home hero total).
+/// Converted total of the card's current statement, in the display currency.
+/// Full prices: the card is charged the whole bill of a split sub.
 final cardStatementTotalProvider =
     Provider.family<double, String>((ref, cardId) {
-  final subs = ref.watch(cardStatementSubsProvider(cardId));
+  final charges = ref.watch(cardStatementChargesProvider(cardId));
   final displayCurrency = ref.watch(displayCurrencyProvider);
   final rates = ref.watch(exchangeRatesProvider).value;
   final service = ref.read(currencyServiceProvider);
 
   double total = 0;
-  for (final sub in subs) {
+  for (final charge in charges) {
+    final price = priceOn(charge.subscription, charge.date);
     total += service.convert(
-      amount: sub.chargePerRenewal,
-      from: sub.currency,
+      amount: price.price,
+      from: price.currency,
       to: displayCurrency,
       rates: rates,
     );

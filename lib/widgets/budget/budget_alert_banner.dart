@@ -17,7 +17,7 @@ class BudgetAlertBanner extends ConsumerWidget {
     if (!ref.watch(shouldShowBudgetAlertProvider)) {
       return const SizedBox.shrink();
     }
-    final settings = ref.watch(budgetSettingsProvider);
+    final settings = ref.watch(displayBudgetProvider).settings;
     final budget = settings.overallMonthlyBudget;
     if (budget == null || budget <= 0) return const SizedBox.shrink();
 

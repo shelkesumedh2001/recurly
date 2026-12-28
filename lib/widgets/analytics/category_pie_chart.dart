@@ -71,10 +71,14 @@ class _CategoryPieChartState extends ConsumerState<CategoryPieChart>
     final currencyService = ref.watch(currencyServiceProvider);
     final displayCurrency = ref.watch(displayCurrencyProvider);
 
-    if (categorySpend.isEmpty) {
+    final total = categorySpend.values.fold<double>(0, (sum, val) => sum + val);
+    // Free trials alone have categories but nothing to divide.
+    if (total <= 0) {
       return Center(
         child: Text(
-          'No data available',
+          categorySpend.isEmpty
+              ? 'No data available'
+              : 'Nothing to pay yet, only free trials',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
           ),
@@ -82,8 +86,10 @@ class _CategoryPieChartState extends ConsumerState<CategoryPieChart>
       );
     }
 
-    final total = categorySpend.values.fold<double>(0, (sum, val) => sum + val);
-    final sortedEntries = categorySpend.entries.toList()
+    // A free trial among paid subs has no slice.
+    final sortedEntries = categorySpend.entries
+        .where((entry) => entry.value > 0)
+        .toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
     return AnimatedBuilder(

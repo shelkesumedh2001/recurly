@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../utils/constants.dart';
@@ -51,6 +53,24 @@ List<BoxShadow> appGlow(
         spreadRadius: spread,
       ),
     ];
+
+/// WCAG contrast between two opaque colors, 1 to 21.
+double contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+}
+
+/// A text and icon color for [background]: [preferred] when it reads well
+/// there, otherwise white or near-black, whichever stands out more.
+Color readableOn(Color background, {Color preferred = Colors.white}) {
+  if (contrastRatio(preferred, background) >= 4.5) return preferred;
+  const dark = Color(0xFF1A1514);
+  return contrastRatio(Colors.white, background) >=
+          contrastRatio(dark, background)
+      ? Colors.white
+      : dark;
+}
 
 /// Semantic, preset-aware design tokens.
 ///

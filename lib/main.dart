@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
@@ -125,25 +127,13 @@ void main() async {
 
   // Initialize and configure notification service
   try {
-    final notificationService = NotificationService();
-    await notificationService.initialize();
+    await NotificationService().initialize();
 
     // No permission request here by design. It used to run at this point —
     // before runApp(), so the OS prompt appeared over a blank screen and
     // startup blocked on the user's answer. `maybeShowNotificationPrimer`
     // now asks after the first subscription is saved, where the request
     // has context. See widgets/notification_primer.dart.
-
-    // Reschedule all notifications on app start (handles app restart, date changes)
-    final preferences = PreferencesService().getPreferences();
-    if (preferences.notificationsEnabled) {
-      final subscriptions = DatabaseService().getActiveSubscriptions();
-      await notificationService.rescheduleAllNotifications(
-        subscriptions,
-        preferences,
-        cards: CreditCardService().getAllCards(),
-      );
-    }
   } catch (e) {
     debugPrint('Failed to initialize notification service: $e');
   }
@@ -162,6 +152,15 @@ void main() async {
     const ProviderScope(
       child: MonthglassApp(),
     ),
+  );
+
+  // Every app start moves the reminders along (dates pass, bills renew).
+  // After runApp: with many subscriptions this takes a moment, and the first
+  // frame doesn't need it.
+  unawaited(
+    NotificationService().rescheduleAllNotifications().catchError(
+          (Object e) => debugPrint('Failed to rebuild reminders: $e'),
+        ),
   );
 }
 
@@ -194,7 +193,11 @@ class MonthglassApp extends ConsumerWidget {
         displayCurrencyProvider,
         (_, currency) =>
             HomeWidgetService().updateWidgetData(displayCurrency: currency),
-      );
+      )
+      // Amounts in other currencies are wrong until the rates are in.
+      ..listen(exchangeRatesProvider, (_, rates) {
+        if (rates.hasValue) HomeWidgetService().updateWidgetData();
+      });
 
     // First-run gate: show the theme-picker onboarding until it's completed.
     final onboardingComplete = ref.watch(

@@ -162,7 +162,7 @@ class ThemeService {
         ),
         elevation: 4,
         backgroundColor: accentColor,
-        foregroundColor: isDark ? preset.backgroundColor : Colors.white,
+        foregroundColor: colorScheme.onPrimary,
       ),
 
       // Bottom sheet theme
@@ -326,7 +326,8 @@ class ThemeService {
     return ColorScheme(
       brightness: Brightness.dark,
       primary: accentColor,
-      onPrimary: preset.backgroundColor,
+      // A custom accent can be any color, dark ones included.
+      onPrimary: readableOn(accentColor, preferred: preset.backgroundColor),
       primaryContainer: accentColor.withValues(alpha: 0.2),
       onPrimaryContainer: accentColor,
       secondary: preset.incomeColor,
@@ -365,6 +366,7 @@ class ThemeService {
       surface: preset.backgroundColor,
       surfaceContainer: preset.cardColor,
       primary: accentColor,
+      onPrimary: readableOn(accentColor),
       secondary: preset.incomeColor,
       tertiary: preset.warningColor,
       error: preset.expenseColor,

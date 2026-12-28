@@ -47,17 +47,13 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       for (final id in change.deleted) {
         await _notificationService.cancelSubscriptionNotifications(id);
       }
-      final preferences = _ref.read(preferencesProvider);
       for (final id in change.upserted) {
         final sub = _databaseService.getSubscriptionById(id);
         if (sub == null) continue;
         if (sub.isArchived || sub.deletedAt != null) {
           await _notificationService.cancelSubscriptionNotifications(id);
         } else {
-          await _notificationService.scheduleSubscriptionNotifications(
-            sub,
-            preferences,
-          );
+          await _updateReminders(sub);
         }
       }
     } catch (e) {
@@ -69,12 +65,44 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   final NotificationService _notificationService;
   final Ref _ref;
 
+  Timer? _reminderRebuild;
+
   void _onRemoteTick() {
     loadSubscriptions();
+    rebuildReminders();
+  }
+
+  /// Bring all reminders in line with the data another device or the first
+  /// sync after signing in just changed. Waits a moment, as changes arrive in
+  /// bursts.
+  void rebuildReminders() {
+    _reminderRebuild?.cancel();
+    _reminderRebuild = Timer(const Duration(seconds: 1), () async {
+      try {
+        await _notificationService.rescheduleAllNotifications();
+      } catch (e) {
+        debugPrint('Reminder rebuild failed: $e');
+      }
+    });
+  }
+
+  /// Give [subscription] the reminders its dates call for. Never throws: the
+  /// subscription is saved by now, and reporting a failure would make the
+  /// user add it a second time. The next app start tries again.
+  Future<void> _updateReminders(Subscription subscription) async {
+    try {
+      await _notificationService.scheduleSubscriptionNotifications(
+        subscription,
+        _ref.read(preferencesProvider),
+      );
+    } catch (e) {
+      debugPrint('Scheduling reminders for ${subscription.id} failed: $e');
+    }
   }
 
   @override
   void dispose() {
+    _reminderRebuild?.cancel();
     SyncService().remoteDataChangeTicker.removeListener(_onRemoteTick);
     SyncService().splitCopiesChanged.removeListener(_onSplitCopiesChanged);
     super.dispose();
@@ -160,12 +188,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       await loadSubscriptions();
       _syncPush(subscription);
 
-      // Schedule notifications for new subscription
-      final preferences = _ref.read(preferencesProvider);
-      await _notificationService.scheduleSubscriptionNotifications(
-        subscription,
-        preferences,
-      );
+      await _updateReminders(subscription);
     } catch (e) {
       rethrow;
     }
@@ -179,12 +202,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       await loadSubscriptions();
       _syncPush(subscription);
 
-      // Reschedule notifications for updated subscription
-      final preferences = _ref.read(preferencesProvider);
-      await _notificationService.scheduleSubscriptionNotifications(
-        subscription,
-        preferences,
-      );
+      await _updateReminders(subscription);
     } catch (e) {
       rethrow;
     }
@@ -233,12 +251,13 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     await loadSubscriptions();
   }
 
-  /// Archive a subscription
-  Future<void> archiveSubscription(String id) async {
+  /// Archive a subscription. [endedOn] is its last day when that wasn't
+  /// today; bills after it no longer count as paid.
+  Future<void> archiveSubscription(String id, {DateTime? endedOn}) async {
     try {
       // Cancel notifications before archiving
       await _notificationService.cancelSubscriptionNotifications(id);
-      await _databaseService.archiveSubscription(id);
+      await _databaseService.archiveSubscription(id, endedOn: endedOn);
       // Bump updatedAt and push to remote so the change isn't reverted by
       // the remote listener's last-write-wins on next sync tick.
       final updated = _databaseService.getSubscriptionById(id);
@@ -263,11 +282,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
         await _databaseService.updateSubscription(updated);
         _syncPush(updated);
         // Reschedule renewal notifications now that it's active again
-        final preferences = _ref.read(preferencesProvider);
-        await _notificationService.scheduleSubscriptionNotifications(
-          updated,
-          preferences,
-        );
+        await _updateReminders(updated);
       }
       await loadSubscriptions();
     } catch (e) {
@@ -303,11 +318,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       // Reschedule notifications and re-push to remote after restoring
       final subscription = _databaseService.getSubscriptionById(id);
       if (subscription != null) {
-        final preferences = _ref.read(preferencesProvider);
-        await _notificationService.scheduleSubscriptionNotifications(
-          subscription,
-          preferences,
-        );
+        await _updateReminders(subscription);
         _syncPush(subscription);
       }
     } catch (e) {
@@ -354,6 +365,18 @@ final subscriptionProvider =
     return SubscriptionNotifier(databaseService, notificationService, ref);
   },
 );
+
+/// Archived subs with a recorded archive date (not in Recently Deleted):
+/// what they billed before that day still happened.
+final datedArchivedProvider = Provider<List<Subscription>>((ref) {
+  // The active list reloads on every archive and unarchive.
+  ref.watch(subscriptionProvider);
+  return ref
+      .read(databaseServiceProvider)
+      .getArchivedSubscriptions()
+      .where((s) => s.archivedAt != null && s.deletedAt == null)
+      .toList();
+});
 
 /// Provider for active subscription count
 final activeSubscriptionCountProvider = Provider<int>((ref) {

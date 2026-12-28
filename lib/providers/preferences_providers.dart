@@ -81,6 +81,17 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     await updatePreferences(updated);
   }
 
+  /// Set the display currency. [chosen]: the user picked it, as opposed to it
+  /// being detected from their subscriptions.
+  Future<void> setDisplayCurrency(String code, {required bool chosen}) async {
+    await updatePreferences(
+      state.copyWith(
+        displayCurrency: code,
+        displayCurrencyChosen: chosen || state.displayCurrencyChosen,
+      ),
+    );
+  }
+
   /// Mark the first-run onboarding as complete so the app boots straight
   /// into the main navigation on subsequent launches.
   Future<void> completeOnboarding() async {

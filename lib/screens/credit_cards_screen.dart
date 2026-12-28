@@ -3,11 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/credit_card.dart';
-import '../models/exchange_rate.dart';
 import '../providers/credit_card_providers.dart';
 import '../providers/currency_providers.dart';
 import '../utils/adaptive.dart';
-import '../utils/money.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/common/app_empty_state.dart';
 
@@ -61,11 +59,10 @@ class _CardTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final dateFormat = DateFormat('MMM d');
-    final statementSubs = ref.watch(cardStatementSubsProvider(card.id));
+    final charges = ref.watch(cardStatementChargesProvider(card.id));
     final statementTotal = ref.watch(cardStatementTotalProvider(card.id));
     final displayCurrency = ref.watch(displayCurrencyProvider);
-    final symbol =
-        CurrencyInfo.getByCode(displayCurrency)?.symbol ?? displayCurrency;
+    final currencyService = ref.watch(currencyServiceProvider);
 
     return Card(
       margin: EdgeInsets.zero,
@@ -106,12 +103,12 @@ class _CardTile extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                statementSubs.isEmpty
+                charges.isEmpty
                     ? 'No renewals on this statement'
-                    : '${statementSubs.length} '
-                        '${statementSubs.length == 1 ? 'renewal' : 'renewals'}'
+                    : '${charges.length} '
+                        '${charges.length == 1 ? 'renewal' : 'renewals'}'
                         ' this statement · '
-                        '${formatMoney(statementTotal, symbol)}'
+                        '${currencyService.formatAmount(statementTotal, displayCurrency)}'
                         ' — due ${dateFormat.format(card.currentStatementDueDate)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.primary,

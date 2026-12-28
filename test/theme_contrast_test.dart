@@ -1,0 +1,61 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:monthglass/models/theme_preferences.dart';
+import 'package:monthglass/services/theme_service.dart';
+import 'package:monthglass/theme/app_tokens.dart';
+import 'package:monthglass/theme/theme_presets.dart';
+
+/// Colours that are used as text must be readable where they are used.
+void main() {
+  Color tinted(Color color, Color on, double alpha) =>
+      Color.alphaBlend(color.withValues(alpha: alpha), on);
+
+  test('text colours reach 4.5:1 on the light themes', () {
+    for (final p in ThemePresets.all) {
+      if (p.brightness != Brightness.light) continue;
+      for (final (name, color) in [
+        ('accent', p.accentColor),
+        ('expense', p.expenseColor),
+        ('income', p.incomeColor),
+        ('warning', p.warningColor),
+        ('subtext', p.subtextColor),
+      ]) {
+        expect(
+          contrastRatio(color, p.backgroundColor),
+          greaterThanOrEqualTo(4.5),
+          reason: '${p.id} $name on the background',
+        );
+        if (name == 'subtext') continue;
+        // Analytics tiles and the trial banner: the colour on a 10% tint.
+        expect(
+          contrastRatio(color, tinted(color, p.backgroundColor, 0.1)),
+          greaterThanOrEqualTo(4.5),
+          reason: '${p.id} $name on its own tint',
+        );
+      }
+      // Selected Analytics tab: 20% tint on a card.
+      expect(
+        contrastRatio(p.accentColor, tinted(p.accentColor, p.cardColor, 0.2)),
+        greaterThanOrEqualTo(4.5),
+        reason: '${p.id} selected tab',
+      );
+    }
+  });
+
+  test('the add button is readable with any accent colour', () {
+    for (final hex in ['#F4A089', '#FFFFFF', '#000000', '#123456', '#FFEB3B']) {
+      final prefs = ThemePreferences(customAccentColorHex: hex);
+      for (final theme in [
+        ThemeService().generateLightTheme(prefs),
+        ThemeService().generateDarkTheme(prefs),
+      ]) {
+        final fab = theme.floatingActionButtonTheme;
+        expect(
+          contrastRatio(fab.foregroundColor!, fab.backgroundColor!),
+          greaterThanOrEqualTo(4.5),
+          reason: '$hex ${theme.brightness}',
+        );
+      }
+    }
+  });
+}

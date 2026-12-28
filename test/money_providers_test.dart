@@ -1,0 +1,276 @@
+import 'dart:io';
+
+import 'package:clock/clock.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_core_platform_interface/test.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
+import 'package:monthglass/models/app_preferences.dart';
+import 'package:monthglass/models/budget.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/exchange_rate.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/analytics_providers.dart';
+import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/budget_providers.dart';
+import 'package:monthglass/providers/credit_card_providers.dart';
+import 'package:monthglass/providers/currency_providers.dart';
+import 'package:monthglass/providers/preferences_providers.dart';
+import 'package:monthglass/services/budget_service.dart';
+import 'package:monthglass/services/credit_card_service.dart';
+import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/services/preferences_service.dart';
+
+/// Currency choice, budget limits, card statements and price changes, on the
+/// real services with an on-disk store.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dir;
+
+  final now = DateTime(2026, 12, 14, 12);
+  final rates = ExchangeRateCache(
+    baseCurrency: 'USD',
+    rates: {'INR': 80, 'EUR': 0.5},
+    lastUpdated: DateTime(2026, 12, 14),
+  );
+
+  Subscription sub(
+    String id, {
+    double price = 10,
+    String currency = 'USD',
+    BillingCycle cycle = BillingCycle.monthly,
+    DateTime? firstBill,
+    String? cardId,
+    List<Map<String, dynamic>>? priceHistory,
+  }) =>
+      Subscription(
+        id: id,
+        name: id,
+        price: price,
+        currency: currency,
+        billingCycle: cycle,
+        firstBillDate: firstBill ?? DateTime(2026, 1, 20),
+        category: SubscriptionCategory.other,
+        createdAt: DateTime(2026),
+        cardId: cardId,
+        priceHistory: priceHistory,
+      );
+
+  /// Signed out: Firebase Auth's listeners register and report nothing.
+  void mockAuthChannels() {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final name in ['registerIdTokenListener', 'registerAuthStateListener']) {
+      messenger
+        ..setMockMessageHandler(
+          'dev.flutter.pigeon.firebase_auth_platform_interface'
+          '.FirebaseAuthHostApi.$name',
+          (_) async => const StandardMessageCodec().encodeMessage(['auth/$name']),
+        )
+        ..setMockMethodCallHandler(MethodChannel('auth/$name'), (_) async => null);
+    }
+  }
+
+  setUpAll(() async {
+    mockAuthChannels();
+    setupFirebaseCoreMocks();
+    await Firebase.initializeApp();
+    dir = await Directory.systemTemp.createTemp('money_providers');
+    Hive.init(dir.path);
+    DatabaseService.registerAdapters();
+    DatabaseService().debugSetSubscriptionsBox(
+      await Hive.openBox<Subscription>('money_subs'),
+    );
+    await PreferencesService().initialize();
+    await BudgetService().initialize();
+    await CreditCardService().initialize();
+  });
+
+  tearDownAll(() async {
+    await Hive.close();
+    await dir.delete(recursive: true);
+  });
+
+  setUp(() async {
+    await DatabaseService().deleteAllSubscriptions();
+    await PreferencesService().updatePreferences(AppPreferences());
+    await BudgetService().saveSettings(BudgetSettings());
+  });
+
+  ProviderContainer container({ExchangeRateCache? withRates}) {
+    final c = ProviderContainer(
+      overrides: [
+        currentFirebaseUserProvider.overrideWithValue(null),
+        exchangeRatesProvider.overrideWith((ref) async => withRates ?? rates),
+      ],
+    );
+    addTearDown(c.dispose);
+    return c;
+  }
+
+  group('display currency', () {
+    test('survives another setting being saved afterwards', () async {
+      final c = container()
+        ..read(preferencesProvider); // loaded before the choice, as in the app
+      c.read(displayCurrencyProvider.notifier).setCurrency('EUR');
+      await pumpEventQueue();
+      await c.read(preferencesProvider.notifier).completeOnboarding();
+
+      final saved = PreferencesService().getPreferences();
+      expect(saved.displayCurrency, 'EUR');
+      expect(saved.onboardingComplete, isTrue);
+      expect(container().read(displayCurrencyProvider), 'EUR');
+    });
+
+    test('a chosen one is not replaced by the subscriptions\' own', () async {
+      final c = container()
+        ..read(displayCurrencyProvider.notifier).setCurrency('EUR');
+      await pumpEventQueue();
+      await DatabaseService().addSubscription(sub('a', currency: 'INR'));
+      expect(container().read(displayCurrencyProvider), 'EUR');
+      c.read(displayCurrencyProvider.notifier).detectFromSubscriptions();
+      expect(c.read(displayCurrencyProvider), 'EUR');
+    });
+
+    test('an unchosen one follows them, and is saved for the widgets',
+        () async {
+      await DatabaseService().addSubscription(sub('a', currency: 'INR'));
+      expect(container().read(displayCurrencyProvider), 'INR');
+      await pumpEventQueue();
+      final saved = PreferencesService().getPreferences();
+      expect(saved.displayCurrency, 'INR');
+      expect(saved.displayCurrencyChosen, isFalse);
+    });
+  });
+
+  group('budget', () {
+    Future<ProviderContainer> ready([ExchangeRateCache? r]) async {
+      final c = container(withRates: r)
+        ..listen(displayBudgetProvider, (_, __) {});
+      await c.read(exchangeRatesProvider.future);
+      return c;
+    }
+
+    double? limit(ProviderContainer c) =>
+        c.read(displayBudgetProvider).settings.overallMonthlyBudget;
+
+    test('a limit keeps its value when the currency changes', () async {
+      final c = await ready();
+      final budget = c.read(budgetSettingsProvider.notifier);
+      await budget.setOverallBudget(49.75);
+      await budget.setCategoryBudget('A', 5);
+      c.read(displayCurrencyProvider.notifier).setCurrency('INR');
+      expect(limit(c), 3980);
+      expect(
+        c.read(displayBudgetProvider).settings.getCategoryBudget('A'),
+        400,
+      );
+      // And comes back exactly.
+      c.read(displayCurrencyProvider.notifier).setCurrency('USD');
+      expect(limit(c), 49.75);
+    });
+
+    test('a new limit brings the others into its currency', () async {
+      final c = await ready();
+      await c.read(budgetSettingsProvider.notifier).setCategoryBudget('A', 5);
+      c.read(displayCurrencyProvider.notifier).setCurrency('INR');
+      await c.read(budgetSettingsProvider.notifier).setOverallBudget(1000);
+      final saved = BudgetService().getSettings();
+      expect(saved.currency, 'INR');
+      expect(saved.overallMonthlyBudget, 1000);
+      expect(saved.categoryBudgets, {'A': 400});
+    });
+
+    test('a budget from an older version is in the currency shown then',
+        () async {
+      await BudgetService()
+          .saveSettings(BudgetSettings(overallMonthlyBudget: 100));
+      final c = await ready();
+      c.read(displayCurrencyProvider.notifier).setCurrency('EUR');
+      expect(limit(c), 50);
+      expect(BudgetService().getSettings().currency, 'USD');
+      await pumpEventQueue();
+    });
+
+    test('no alert while the rate is missing', () async {
+      await DatabaseService().addSubscription(sub('a', price: 500));
+      final c = await ready(
+        ExchangeRateCache(
+          baseCurrency: 'USD',
+          rates: {},
+          lastUpdated: DateTime(2026, 12, 14),
+        ),
+      );
+      await c.read(budgetSettingsProvider.notifier).setOverallBudget(100);
+      expect(c.read(shouldShowBudgetAlertProvider), isTrue);
+      c.read(displayCurrencyProvider.notifier).setCurrency('INR');
+      expect(c.read(shouldShowBudgetAlertProvider), isFalse);
+    });
+  });
+
+  test('a card statement counts every bill on it, charged ones included',
+      () async {
+    await withClock(Clock.fixed(now), () async {
+      final card = await CreditCardService()
+          .addCard(name: 'Amex', cutoffDay: 28, dueDay: 5);
+      // Statement: Nov 29 to Dec 28.
+      await DatabaseService().addSubscription(
+        sub(
+          'weekly',
+          cycle: BillingCycle.weekly,
+          firstBill: DateTime(2026, 11, 2),
+          cardId: card.id,
+        ),
+      );
+      await DatabaseService().addSubscription(
+        sub('billed', firstBill: DateTime(2026, 1, 5), cardId: card.id),
+      );
+      await DatabaseService().addSubscription(sub('other card'));
+
+      final c = container();
+      await c.read(exchangeRatesProvider.future);
+      final charges = c.read(cardStatementChargesProvider(card.id));
+      expect(
+        charges.map((x) => '${x.subscription.id} ${x.date.month}/${x.date.day}'),
+        ['weekly 11/30', 'billed 12/5', 'weekly 12/7', 'weekly 12/14',
+          'weekly 12/21', 'weekly 12/28',],
+      );
+      expect(c.read(cardStatementTotalProvider(card.id)), 60);
+    });
+  });
+
+  test('the forecast lists every bill of the next 30 days', () async {
+    await withClock(Clock.fixed(now), () async {
+      await DatabaseService().addSubscription(
+        sub('daily', cycle: BillingCycle.custom, firstBill: now)
+            .copyWith(customDays: 1),
+      );
+      final c = container();
+      expect(c.read(upcomingRenewalsProvider).length, 30);
+    });
+  });
+
+  test('a price change across currencies compares like with like', () async {
+    final changed = sub(
+      'a',
+      price: 1200,
+      currency: 'INR',
+      priceHistory: [
+        {'price': 10, 'currency': 'USD', 'date': '2026-11-01T00:00:00.000'},
+      ],
+    );
+    final c = container();
+    // $10 was ₹800, so +₹400 = +$5 a month.
+    expect(
+      computeTotalPriceChangeImpact(
+        subs: [changed],
+        currencyService: c.read(currencyServiceProvider),
+        displayCurrency: 'USD',
+        rates: rates,
+      ),
+      closeTo(5, 1e-9),
+    );
+  });
+}

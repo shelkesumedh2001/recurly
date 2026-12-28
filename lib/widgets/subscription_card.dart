@@ -330,14 +330,30 @@ class SubscriptionCard extends ConsumerWidget {
   /// My copy of a sub my partner owns and splits with me (priced at my
   /// share already).
   bool _isSplitCopy(WidgetRef ref) {
+    // Their own record, shown in the household list, isn't a copy.
+    if (isPartnerSub) return false;
     final uid = ref.read(currentFirebaseUserProvider)?.uid;
     final owner = subscription.ownerUid;
     return owner != null && uid != null && owner != uid;
   }
 
+  /// What I pay per bill of this split sub, or null when it is someone
+  /// else's and I'm not part of the split.
+  double? _myShareAmount(WidgetRef ref) {
+    if (!isPartnerSub) {
+      return ownerShareAmount(subscription.currentPrice, subscription.splitWith);
+    }
+    final uid = ref.read(currentFirebaseUserProvider)?.uid;
+    final share = uid == null ? null : acceptedShareFor(subscription, uid);
+    return share == null ? null : subscription.currentPrice * share;
+  }
+
   /// "Sam 50%" / "Sam 33%, Alex 33% · waiting for Alex".
   String _splitSummary(WidgetRef ref) {
-    final nameOf = ref.read(memberNameProvider);
+    final memberName = ref.read(memberNameProvider);
+    final myUid = ref.read(currentFirebaseUserProvider)?.uid;
+    String nameOf(String? uid) =>
+        uid != null && uid == myUid ? 'You' : memberName(uid);
     final entries = subscription.splitWith ?? const <Map<String, dynamic>>[];
     String pct(Object? p) => p is num ? '${p.round()}%' : '';
     final parts = [
@@ -533,15 +549,8 @@ class SubscriptionCard extends ConsumerWidget {
                     )
                   else if (_hasSplit()) ...[
                     DetailRow('Split', _splitSummary(ref)),
-                    DetailRow(
-                      'Your share',
-                      subscription.formatAmount(
-                        ownerShareAmount(
-                          subscription.currentPrice,
-                          subscription.splitWith,
-                        ),
-                      ),
-                    ),
+                    if (_myShareAmount(ref) case final share?)
+                      DetailRow('Your share', subscription.formatAmount(share)),
                   ],
 
                   if (subscription.notes?.trim().isNotEmpty ?? false) ...[
@@ -764,8 +773,8 @@ class _SwipeHintBarState extends State<_SwipeHintBar>
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('\u2190 swipe to edit', style: hintStyle),
-              Text('swipe to delete \u2192', style: hintStyle),
+              Text('\u2190 swipe to delete', style: hintStyle),
+              Text('swipe to edit \u2192', style: hintStyle),
             ],
           ),
         ),

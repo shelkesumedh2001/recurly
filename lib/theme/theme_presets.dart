@@ -127,11 +127,11 @@ class ThemePresets {
     // widgets keep the amber.
     accentColor: Color(0xFF12615C),
     widgetAccent: Color(0xFFF5B133),
-    expenseColor: Color(0xFFC8452F),
-    incomeColor: Color(0xFF2E8B57),
-    warningColor: Color(0xFFC77D0A),
+    expenseColor: Color(0xFFB23A25),
+    incomeColor: Color(0xFF1F7040),
+    warningColor: Color(0xFF8F5200),
     textColor: Color(0xFF0B2625),
-    subtextColor: Color(0xFF6F7F7C),
+    subtextColor: Color(0xFF5F6F6C),
   );
 
   // === LIGHT THEME ===
@@ -142,10 +142,13 @@ class ThemePresets {
     brightness: Brightness.light,
     backgroundColor: Color(0xFFFAF8F5),
     cardColor: Color(0xFFFFFFFF),
-    accentColor: Color(0xFFF4A089),
-    expenseColor: Color(0xFFE74C3C),
-    incomeColor: Color(0xFF48A868),
-    warningColor: Color(0xFFFF9800),
+    // Peach is unreadable as text on white, so a deeper terracotta leads
+    // here and the widgets keep the peach.
+    accentColor: Color(0xFFA0452A),
+    widgetAccent: Color(0xFFF4A089),
+    expenseColor: Color(0xFFB23A25),
+    incomeColor: Color(0xFF1F7040),
+    warningColor: Color(0xFF8F5200),
     textColor: Color(0xFF1A1514),
     subtextColor: Color(0xFF6B6866),
   );

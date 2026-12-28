@@ -1,0 +1,158 @@
+import 'package:clock/clock.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:monthglass/models/app_preferences.dart';
+import 'package:monthglass/models/credit_card.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/services/notification_service.dart';
+
+/// Which reminders a subscription or card gets, and when they appear.
+void main() {
+  Subscription sub({
+    DateTime? firstBill,
+    BillingCycle cycle = BillingCycle.monthly,
+    int? customDays,
+    DateTime? trialEnd,
+    DateTime? createdAt,
+    String currency = 'USD',
+  }) =>
+      Subscription(
+        id: 'gym',
+        name: 'Gym',
+        price: 40,
+        currency: currency,
+        billingCycle: cycle,
+        customDays: customDays,
+        firstBillDate: firstBill ?? DateTime(2026, 1, 14),
+        category: SubscriptionCategory.other,
+        createdAt: createdAt ?? DateTime(2026, 1, 2),
+        isFreeTrial: trialEnd != null,
+        trialEndDate: trialEnd,
+        priceAfterTrial: trialEnd == null ? null : 40,
+      );
+
+  final all = AppPreferences(
+    reminder7DaysEnabled: true,
+    reminder1DayEnabled: true,
+    reminderOnDayEnabled: true,
+  );
+
+  List<Reminder> plan(Subscription s, AppPreferences prefs, DateTime now) =>
+      withClock(
+        Clock.fixed(now),
+        () => NotificationService.remindersFor(s, prefs),
+      );
+
+  test('three bills ahead, at the chosen time, each id once', () {
+    final reminders = plan(sub(), all, DateTime(2026, 12, 1, 12));
+    expect(reminders.length, 12);
+    expect({for (final r in reminders) r.id}.length, 12);
+    expect(reminders.first.fireAt, DateTime(2026, 12, 7, 9));
+    expect(reminders.first.title, 'Gym renews in 7 days');
+    expect(reminders.last.fireAt, DateTime(2027, 2, 14, 9));
+    expect(reminders.last.title, 'Gym renews today');
+  });
+
+  test("today's reminder stays until it has fired", () {
+    bool hasToday(DateTime now) => plan(sub(), all, now)
+        .any((r) => r.fireAt == DateTime(2026, 12, 14, 9));
+    expect(hasToday(DateTime(2026, 12, 14, 8, 50)), isTrue);
+    expect(hasToday(DateTime(2026, 12, 14, 9, 10)), isFalse);
+  });
+
+  test('always the right number of calendar days before the bill', () {
+    // Covers the clock changes of any timezone the tests run in.
+    for (var i = 0; i < 365; i++) {
+      final bill = DateTime(2026, 6, 1 + i);
+      for (final r in plan(
+        sub(firstBill: bill),
+        all,
+        DateTime(bill.year, bill.month, bill.day - 10),
+      ).where((r) => r.billDate == bill)) {
+        expect(
+          r.fireAt,
+          DateTime(bill.year, bill.month, bill.day - r.daysBefore, 9),
+        );
+      }
+    }
+  });
+
+  test('a cycle shorter than the lead time still gets reminders', () {
+    final daily = sub(
+      cycle: BillingCycle.custom,
+      customDays: 1,
+      firstBill: DateTime(2026, 12, 1),
+    );
+    final weekBefore = AppPreferences(
+      reminder7DaysEnabled: true,
+      reminder3DaysEnabled: false,
+    );
+    expect(
+      plan(daily, weekBefore, DateTime(2026, 12, 14, 12)).map((r) => r.fireAt),
+      [
+        DateTime(2026, 12, 15, 9),
+        DateTime(2026, 12, 16, 9),
+        DateTime(2026, 12, 17, 9),
+      ],
+    );
+  });
+
+  test('a trial ending tomorrow, added too late for its own reminder, gets '
+      'the renewal-day one', () {
+    final now = DateTime(2026, 12, 14, 20);
+    final late = sub(trialEnd: DateTime(2026, 12, 15), createdAt: now);
+    expect(plan(late, all, now).first.title, 'Gym renews today');
+    expect(plan(late, all, now).first.fireAt, DateTime(2026, 12, 15, 9));
+
+    final inTime = sub(
+      trialEnd: DateTime(2026, 12, 15),
+      createdAt: DateTime(2026, 12, 10),
+    );
+    expect(
+      plan(inTime, all, now).any((r) => r.fireAt == DateTime(2026, 12, 15, 9)),
+      isFalse,
+    );
+  });
+
+  test('names the amount in its own currency', () {
+    final yen = sub(currency: 'JPY');
+    expect(
+      plan(yen, all, DateTime(2026, 12, 1)).first.body,
+      contains('Your ¥40 subscription'),
+    );
+  });
+
+  test('nothing when every reminder is off', () {
+    expect(
+      plan(
+        sub(),
+        AppPreferences(reminder3DaysEnabled: false),
+        DateTime(2026, 12, 1),
+      ),
+      isEmpty,
+    );
+  });
+
+  test('card payments: three months ahead, never a week before', () {
+    final card = CreditCardInfo(
+      id: 'amex',
+      name: 'Amex',
+      cutoffDay: 1,
+      dueDay: 31,
+      createdAt: DateTime(2026),
+    );
+    final reminders = withClock(
+      Clock.fixed(DateTime(2027, 2, 10)),
+      () => NotificationService.cardReminders(card, all),
+    );
+    expect(
+      reminders.where((r) => r.daysBefore == 0).map((r) => r.fireAt),
+      [
+        DateTime(2027, 2, 28, 9),
+        DateTime(2027, 3, 31, 9),
+        DateTime(2027, 4, 30, 9),
+      ],
+    );
+    expect(reminders.any((r) => r.daysBefore == 7), isFalse);
+  });
+}

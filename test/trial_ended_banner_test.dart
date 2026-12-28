@@ -16,10 +16,12 @@ class _FakeNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   final StateController<List<Subscription>> expired;
   final calls = <String>[];
   Subscription? updated;
+  DateTime? endedOn;
 
   @override
-  Future<void> archiveSubscription(String id) async {
+  Future<void> archiveSubscription(String id, {DateTime? endedOn}) async {
     calls.add('archive $id');
+    this.endedOn = endedOn;
     expired.state = []; // archived → no longer an unconfirmed trial
   }
 
@@ -85,6 +87,8 @@ void main() {
     await tester.tap(find.text('I cancelled'));
     await tester.pump();
     expect(notifier.calls, ['archive duo']);
+    // The bill on the day the trial ended was never paid.
+    expect(notifier.endedOn, DateTime(2026, 11, 15));
     expect(find.text('I cancelled'), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 400)); // toast in

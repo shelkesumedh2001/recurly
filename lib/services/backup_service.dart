@@ -293,6 +293,7 @@ class BackupService {
         'budgetAlertsEnabled': b.budgetAlertsEnabled,
         'warningThreshold': b.warningThreshold,
         'categoryBudgets': b.categoryBudgets,
+        'currency': b.currency,
       };
 
   BudgetSettings _budgetFromJson(Map<String, dynamic> json) => BudgetSettings(
@@ -304,5 +305,6 @@ class BackupService {
         categoryBudgets: (json['categoryBudgets'] as Map?)?.map(
           (k, v) => MapEntry(k as String, (v as num).toDouble()),
         ),
+        currency: json['currency'] as String?,
       );
 }
