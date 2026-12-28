@@ -258,10 +258,10 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
 
     final textColor = isSelected
         ? theme.colorScheme.onPrimary
-        : isOutside
-            ? theme.colorScheme.onSurface.withValues(alpha: 0.3)
-            : intensity > 0 && !isToday
-                ? readableOn(heatmapColors[intensity])
+        : intensity > 0 && !isToday
+            ? readableOn(heatmapColors[intensity])
+            : isOutside
+                ? theme.colorScheme.onSurface.withValues(alpha: 0.3)
                 : theme.colorScheme.onSurface;
 
     return Container(
