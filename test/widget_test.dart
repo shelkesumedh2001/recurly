@@ -5,6 +5,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
@@ -24,6 +25,7 @@ import 'package:monthglass/services/notification_service.dart';
 import 'package:monthglass/services/preferences_service.dart';
 import 'package:monthglass/services/sync_service.dart';
 import 'package:monthglass/services/theme_service.dart';
+import 'package:monthglass/utils/constants.dart';
 import 'package:monthglass/widgets/add_subscription_sheet.dart';
 
 /// Boots the real app shell (MonthglassApp → MainNavigation → HomeScreen)
@@ -95,6 +97,39 @@ void main() {
     // The app shell built without crashing and reached the main navigation.
     expect(find.byType(MonthglassApp), findsOneWidget);
     expect(find.byType(MainNavigation), findsOneWidget);
+  });
+
+  testWidgets('Home shows the full app name on a narrow phone',
+      (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    await setOnboardingComplete(tester, true);
+
+    // The test font is far wider than a real one, so rows below the title
+    // overflow at this width. Only the title is under test here.
+    final reportError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (!details.exceptionAsString().contains('overflowed')) {
+        reportError?.call(details);
+      }
+    };
+    await tester.pumpWidget(bootApp());
+    await tester.pump();
+    FlutterError.onError = reportError;
+
+    final title = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.text(AppConstants.appName),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: title, matching: find.byType(RichText)),
+    );
+    expect(
+      paragraph.size.width,
+      greaterThanOrEqualTo(paragraph.getMaxIntrinsicWidth(double.infinity)),
+      reason: 'The name must shrink to fit, not get cut off',
+    );
   });
 
   testWidgets('Fresh install boots into the onboarding theme picker',

@@ -1,6 +1,6 @@
 # Monthglass - Quick Start Guide
 
-> Monthglass is live on the Google Play Store as of 2026-06-29 (v1.0.0+4). This guide is for running the app locally from source.
+> Monthglass is live on the Google Play Store. It launched on 2026-06-29 as Recurly (v1.0.0+4) and was renamed in v1.1.0. This guide is for running the app locally from source.
 
 ## Get Running in 3 Steps
 

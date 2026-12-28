@@ -1,6 +1,6 @@
 # Monthglass - Complete Setup Guide
 
-> Monthglass is live on the Google Play Store as v1.0.0+4 (2026-06-29). This guide covers everything needed to build, run, and release the app from source — local debug runs, Firebase wiring, and signed release AABs.
+> Monthglass is live on the Google Play Store. It launched on 2026-06-29 as Recurly (v1.0.0+4) and was renamed in v1.1.0. This guide covers everything needed to build, run, and release the app from source — local debug runs, Firebase wiring, and signed release AABs.
 
 ## Prerequisites
 

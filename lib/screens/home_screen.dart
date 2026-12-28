@@ -225,11 +225,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ref.read(searchQueryProvider.notifier).state = value;
                 },
               )
-            : Text(
-                AppConstants.appName,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.5,
+            : FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  AppConstants.appName,
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.5,
+                  ),
                 ),
               ),
         actions: [
