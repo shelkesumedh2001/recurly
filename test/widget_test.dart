@@ -130,6 +130,14 @@ void main() {
       greaterThanOrEqualTo(paragraph.getMaxIntrinsicWidth(double.infinity)),
       reason: 'The name must shrink to fit, not get cut off',
     );
+    // Laid out in full isn't enough: it must also be painted in full, between
+    // the screen edge and the first action.
+    final painted = tester.getRect(title);
+    expect(painted.left, greaterThanOrEqualTo(0));
+    expect(
+      painted.right,
+      lessThanOrEqualTo(tester.getRect(find.byTooltip('Search')).left),
+    );
   });
 
   testWidgets('Fresh install boots into the onboarding theme picker',
