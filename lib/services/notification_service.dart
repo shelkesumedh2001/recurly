@@ -31,7 +31,7 @@ class NotificationService {
     if (_initialized) return;
 
     // Android initialization settings
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings('ic_stat_monthglass');
 
     const initSettings = InitializationSettings(
       android: androidSettings,

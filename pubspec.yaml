@@ -85,3 +85,4 @@ flutter:
   # Assets
   assets:
     - assets/images/logos/
+    - assets/images/app_icons/

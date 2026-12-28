@@ -1,0 +1,81 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:monthglass/services/app_icon_service.dart';
+import 'package:monthglass/widgets/app_icon_picker.dart';
+
+void main() {
+  late String stored;
+  late List<String> selected;
+  late bool fail;
+
+  setUp(() {
+    stored = 'hourglass';
+    selected = [];
+    fail = false;
+    TestWidgetsFlutterBinding.ensureInitialized()
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(AppIconService.channel, (call) async {
+      if (call.method == 'getIcon') return stored;
+      if (fail) throw PlatformException(code: 'switch_failed');
+      stored = call.arguments as String;
+      selected.add(stored);
+      return null;
+    });
+  });
+
+  Future<void> openPicker(WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showAppIconPicker(context),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('choosing the other icon switches to it and closes',
+      (tester) async {
+    await openPicker(tester);
+    await tester.tap(find.text('Calendar'));
+    await tester.pumpAndSettle();
+
+    expect(selected, ['calendar']);
+    expect(find.byType(AppIconPicker), findsNothing);
+    expect(await const AppIconService().current(), AppIcon.calendar);
+  });
+
+  testWidgets('choosing the current icon changes nothing', (tester) async {
+    await openPicker(tester);
+    await tester.tap(find.text('Hourglass'));
+    await tester.pumpAndSettle();
+
+    expect(selected, isEmpty);
+    expect(find.byType(AppIconPicker), findsNothing);
+  });
+
+  testWidgets('a failed switch keeps the picker open', (tester) async {
+    fail = true;
+    await openPicker(tester);
+    await tester.tap(find.text('Calendar'));
+    await tester.pump(const Duration(seconds: 10));
+
+    expect(selected, isEmpty);
+    expect(find.byType(AppIconPicker), findsOneWidget);
+  });
+
+  test('an unknown stored icon falls back to the default', () async {
+    stored = 'retired';
+    expect(await const AppIconService().current(), AppIcon.hourglass);
+  });
+}

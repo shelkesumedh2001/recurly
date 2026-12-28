@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/budget.dart';
 import '../models/exchange_rate.dart';
 import '../models/sync_status.dart';
+import '../providers/app_icon_providers.dart';
 import '../providers/auth_providers.dart';
 import '../providers/budget_providers.dart';
 import '../providers/category_providers.dart';
@@ -27,6 +29,7 @@ import '../services/preferences_service.dart';
 import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
 import '../utils/changelog.dart';
+import '../widgets/app_icon_picker.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/common/app_dialogs.dart';
 import '../widgets/common/section_header.dart';
@@ -84,6 +87,14 @@ class SettingsScreen extends ConsumerWidget {
                 );
               },
             ),
+            if (defaultTargetPlatform == TargetPlatform.android)
+              SettingsTile(
+                icon: Icons.apps_rounded,
+                title: 'App icon',
+                subtitle:
+                    ref.watch(appIconProvider).value?.label ?? 'Choose an icon',
+                onTap: () => showAppIconPicker(context),
+              ),
             SettingsTile(
               icon: Icons.notifications_outlined,
               title: 'Notifications',
