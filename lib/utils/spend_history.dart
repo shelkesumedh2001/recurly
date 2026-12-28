@@ -39,10 +39,6 @@ class MonthSpend {
 /// force *before* the change on `date`. So the first entry dated after
 /// [date] holds the price at [date]; if none, the current price applies.
 ({double price, String currency}) priceOn(Subscription sub, DateTime date) {
-  if (sub.isFreeTrial) {
-    // Trial chains bill only from trial end, at the post-trial price.
-    return (price: sub.chargePerRenewal, currency: sub.currency);
-  }
   for (final entry in sub.priceHistory ?? const <Map<String, dynamic>>[]) {
     final changedAt = DateTime.tryParse(entry['date'] as String? ?? '');
     final oldPrice = entry['price'];
@@ -54,7 +50,8 @@ class MonthSpend {
       );
     }
   }
-  return (price: sub.price, currency: sub.currency);
+  // Trials bill only from trial end, at the post-trial price.
+  return (price: sub.chargePerRenewal, currency: sub.currency);
 }
 
 /// The days [sub] bills on from [start] through [end].

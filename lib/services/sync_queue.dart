@@ -68,17 +68,12 @@ class SyncQueue {
   static const String opPush = 'push';
   static const String opDelete = 'delete';
 
-  /// Hard cap on queued ops; oldest are evicted first (same rationale as
-  /// SyncService's `_locallyDeletedIds` cap — a device that stays offline
-  /// forever must not grow storage unbounded).
-  static const int maxOps = 500;
-
   bool get isEmpty => _box.isEmpty;
 
   int get length => _box.length;
 
-  /// Queue a push of the sub's current local state, or of [data] when there
-  /// is no local copy any more.
+  /// Queue a push of the sub's current local state. [data] keeps that state
+  /// for when the local copy may be gone by then.
   Future<void> enqueuePush(
     String uid,
     String subId, {
@@ -106,14 +101,6 @@ class SyncQueue {
       'queuedAt': _clock().toIso8601String(),
       if (data != null) 'data': data,
     });
-    if (_box.length <= maxOps) return;
-    // A push without data only says "upload the local copy", which the next
-    // full sync finds out by itself. Deletes and the only copy of someone's
-    // change have nothing else to go by, so those stay.
-    final spare = _allOps().where((op) => op.op == opPush && op.data == null);
-    for (final op in spare.take(_box.length - maxOps).toList()) {
-      await _box.delete(op.key);
-    }
   }
 
   /// Pending ops for [uid], oldest first.
@@ -128,6 +115,13 @@ class SyncQueue {
         raw['queuedAt'] == op.queuedAt.toIso8601String() &&
         raw['op'] == op.op) {
       await _box.delete(op.key);
+    }
+  }
+
+  /// Drop the uploads waiting for [uid], but not the deletes.
+  Future<void> cancelPushes(String uid) async {
+    for (final op in opsForUser(uid)) {
+      if (op.op == opPush) await _box.delete(op.key);
     }
   }
 

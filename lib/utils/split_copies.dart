@@ -177,12 +177,14 @@ bool sameSplit(List<Map<String, dynamic>>? a, List<Map<String, dynamic>>? b) =>
 /// left there by the member can pass for the owner's own version.
 bool isCopyAtShare(Subscription sub, Subscription original) {
   if (sub.splitWith?.isNotEmpty ?? false) return false;
-  if ((sub.price - original.price).abs() < 0.005) return false;
+  final full = original.chargePerRenewal;
+  final charge = sub.chargePerRenewal;
+  if ((charge - full).abs() < 0.005) return false;
   return (original.splitWith ?? const <Map<String, dynamic>>[]).any((e) {
     final share = e['sharePercent'];
     return e['accepted'] == true &&
         share is num &&
-        (original.price * share / 100 - sub.price).abs() < 0.005;
+        (full * share / 100 - charge).abs() < 0.005;
   });
 }
 

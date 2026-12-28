@@ -72,6 +72,16 @@ void main() {
     expect(idOf(reminders), idOf(before));
   });
 
+  test('a reminder keeps its id as time passes', () {
+    final ids = <DateTime, int>{};
+    for (var day = 1; day <= 60; day++) {
+      for (final r in plan(sub(), all, DateTime(2026, 12, day, 9, 5))) {
+        expect(ids.putIfAbsent(r.fireAt, () => r.id), r.id);
+      }
+    }
+    expect(ids.values.toSet(), hasLength(ids.length));
+  });
+
   test('a bill every day still gets its reminders a week ahead', () {
     final daily = sub(firstBill: DateTime(2026, 12))
         .copyWith(billingCycle: BillingCycle.custom, customDays: 1);

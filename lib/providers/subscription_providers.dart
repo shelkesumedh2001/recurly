@@ -175,7 +175,8 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     // even if another one does so first.
     final owner = AccountLedger().dataOwner;
     if (owner != null && subscription.ownerUid != null) {
-      SyncQueue().enqueuePush(owner, subscription.id);
+      SyncQueue()
+          .enqueuePush(owner, subscription.id, data: subscription.toJson());
     }
   }
 
@@ -274,7 +275,10 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       await _databaseService.updateSubscription(updated);
       // Awaited (not fire-and-forget): hiding should land before a
       // household join makes the subs readable to others.
-      if (uid != null) await SyncService().pushSubscription(uid, updated);
+      if (uid != null) {
+        await SyncService()
+            .pushSubscription(uid, updated, setsVisibility: true);
+      }
     }
     await loadSubscriptions();
   }

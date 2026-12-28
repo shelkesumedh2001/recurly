@@ -842,13 +842,12 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
     if (picked != null) {
       setState(() {
-        // Picker choice supersedes any chip tap; confirming the date that
-        // was already there changes nothing, and going back to the first one
+        // Picker choice supersedes any chip tap. Confirming the date that was
+        // already there changes nothing, and going back to the first one
         // restores its billing day.
-        if (picked == _initialNextBillDate) {
-          _pickedChipDay = _initialChipDay;
-        } else if (picked != _nextBillDate) {
-          _pickedChipDay = null;
+        if (picked != _nextBillDate) {
+          _pickedChipDay =
+              picked == _initialNextBillDate ? _initialChipDay : null;
         }
         _nextBillDate = picked;
       });
@@ -919,12 +918,19 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
         // Detect price change and record history
         List<Map<String, dynamic>>? updatedPriceHistory = existing.priceHistory;
-        if (existing.price != newPrice ||
-            existing.currency != _selectedCurrency) {
+        // A trial that has ended bills at its recurring price, also while the
+        // user hasn't confirmed it yet.
+        final ended = existing.isTrialExpired;
+        final oldCharge = ended ? existing.chargePerRenewal : existing.price;
+        final newCharge =
+            ended && _isFreeTrial ? priceAfterTrial ?? newPrice : newPrice;
+        if (oldCharge != newCharge ||
+            existing.currency != _selectedCurrency &&
+                (ended || !existing.isFreeTrial)) {
           updatedPriceHistory = [
             ...?existing.priceHistory,
             {
-              'price': existing.price,
+              'price': oldCharge,
               'currency': existing.currency,
               'date': clock.now().toIso8601String(),
             },

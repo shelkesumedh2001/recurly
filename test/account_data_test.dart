@@ -278,6 +278,35 @@ void main() {
     });
   });
 
+  test('a restored sub outlives its expired deletion in the cloud', () async {
+    final now = DateTime.now();
+    await cloud(a).doc('s').set(
+          (sub('s', owner: a, updatedAt: now.subtract(const Duration(days: 40)))
+                ..deletedAt = now.subtract(const Duration(days: 40)))
+              .toJson(),
+        );
+    await cloud(a).doc('old').set(
+          (sub('old', owner: a, updatedAt: now.subtract(const Duration(days: 40)))
+                ..deletedAt = now.subtract(const Duration(days: 40)))
+              .toJson(),
+        );
+    await subs.put('s', sub('s', owner: a, updatedAt: now));
+    await signIn(a);
+    await SyncService().forceSync(a);
+    expect(subs.keys, ['s']);
+    final docs = (await cloud(a).get()).docs;
+    expect(docs.single.id, 's');
+    expect(docs.single.data()['deletedAt'], isNull);
+  });
+
+  test('a late failure does not replace what was queued since', () async {
+    SyncService.debugFirestoreOverride = _NoUploads(fs);
+    final push = SyncService().pushSubscription(a, sub('s', owner: a));
+    await SyncQueue().enqueueDelete(a, 's');
+    await push;
+    expect(SyncQueue().opsForUser(a).single.op, SyncQueue.opDelete);
+  });
+
   test('a permanent delete that could not be sent yet stays deleted', () async {
     await cloud(a).doc('s').set(sub('s', owner: a).toJson());
     SyncService.debugFirestoreOverride = _NoUploads(fs);
@@ -337,8 +366,9 @@ void main() {
 
   test('what only the cloud has is copied here before it is deleted', () async {
     await cloud(a).doc('far').set(sub('far', owner: a).toJson());
-    await SyncService().importCloudData(a);
+    await SyncService().deleteCloudData(a, forGood: true);
     expect(subs.get('far'), isNotNull);
+    expect((await cloud(a).get()).docs, isEmpty);
   });
 
   test('deleting the account clears the cloud and keeps the local data',
@@ -460,6 +490,7 @@ void main() {
 
     test('nor does it wipe a split made elsewhere', () async {
       await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
+      await fs.collection('users').doc(a).set({'householdId': 'h'});
       final edited =
           sub('gym', owner: a, price: 120, updatedAt: DateTime(2026, 12, 9));
       await subs.put('gym', edited);
@@ -467,6 +498,67 @@ void main() {
       final doc = (await cloud(a).doc('gym').get()).data()!;
       expect((doc['price'], (doc['splitWith'] as List).length), (120, 1));
       expect(subs.get('gym')!.splitWith, hasLength(1));
+    });
+
+    test("an edit to exactly the member's share is an edit", () async {
+      await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
+      await fs.collection('users').doc(a).set({'householdId': 'h'});
+      final edited =
+          sub('gym', owner: a, price: 50, updatedAt: DateTime(2026, 12, 9));
+      await subs.put('gym', edited);
+      await SyncService().pushSubscription(a, edited);
+      expect((await cloud(a).doc('gym').get()).data()!['price'], 50);
+    });
+
+    test('taking a member off keeps what the others did meanwhile', () async {
+      // C has accepted, which this device doesn't know yet.
+      await cloud(a).doc('gym').set(
+            sub('gym', owner: a, split: [...half(b), ...half('uid-c')]).toJson(),
+          );
+      await signIn(a);
+      await subs.put(
+        'gym',
+        sub(
+          'gym',
+          owner: a,
+          updatedAt: DateTime(2026, 12, 9),
+          split: [...half(b), ...half('uid-c', accepted: false)],
+        ),
+      );
+      await SyncService().syncSplits(a, members: {'uid-c'});
+      final entries = (await cloud(a).doc('gym').get()).data()!['splitWith'];
+      expect((entries as List).single, half('uid-c').single);
+    });
+
+    test('an edit keeps that only the split made it visible', () async {
+      await cloud(a).doc('gym').set(
+            sub('gym', owner: a, split: half(b), splitMadeVisible: true)
+                .toJson(),
+          );
+      final edited = sub(
+        'gym',
+        owner: a,
+        price: 120,
+        split: half(b),
+        updatedAt: DateTime(2026, 12, 9),
+      );
+      await subs.put('gym', edited);
+      await SyncService().pushSubscription(a, edited);
+      expect(
+        (await cloud(a).doc('gym').get()).data()!['splitMadeVisible'],
+        isTrue,
+      );
+    });
+
+    test('ending a split removes the copy and proposal with it', () async {
+      await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
+      await subs.put('gym', sub('gym', owner: a, split: half(b)));
+      await cloud(b).doc('gym').set(sub('gym', owner: a, price: 50).toJson());
+      await inbox().set(proposal().toJson());
+      await SplitService().removeSplit(ownerUid: a, subId: 'gym');
+      expect((await cloud(b).doc('gym').get()).exists, isFalse);
+      expect((await inbox().get()).exists, isFalse);
+      expect(subs.get('gym')!.splitWith, isNull);
     });
 
     test('leaving all splits tells the owners', () async {

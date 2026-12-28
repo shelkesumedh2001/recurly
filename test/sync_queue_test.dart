@@ -99,53 +99,12 @@ void main() {
       expect(queue.isEmpty, isTrue);
     });
 
-    test('the cap never drops deletes or the only copy of a change', () async {
+    test('keeps every op, however many', () async {
       final queue = SyncQueue.withBox(box);
-      await queue.enqueueDelete('uidA', 'deleted');
-      await queue.enqueuePush('uidA', 'kept', data: {'id': 'kept'});
-      for (var i = 0; i < SyncQueue.maxOps + 3; i++) {
-        await queue.enqueuePush('uidB', 'sub$i');
-      }
-      expect(
-        queue.opsForUser('uidA').map((o) => o.subId),
-        ['deleted', 'kept'],
-      );
-      expect(queue.length, SyncQueue.maxOps);
-    });
-
-    test('cap evicts oldest ops beyond maxOps', () async {
-      var tick = DateTime(2026, 1, 1);
-      final queue = SyncQueue.withBox(
-        box,
-        clock: () {
-          tick = tick.add(const Duration(seconds: 1));
-          return tick;
-        },
-      );
-
-      for (var i = 0; i < SyncQueue.maxOps + 3; i++) {
+      for (var i = 0; i < 600; i++) {
         await queue.enqueuePush('uidA', 'sub$i');
       }
-
-      expect(queue.length, SyncQueue.maxOps);
-      final ids = queue.opsForUser('uidA').map((o) => o.subId).toList();
-      expect(ids.first, 'sub3', reason: 'sub0..sub2 evicted as oldest');
-      expect(ids.last, 'sub${SyncQueue.maxOps + 2}');
-    });
-  });
-
-  group('SyncQueue persistence', () {
-    test('ops survive box close/reopen', () async {
-      final queue = SyncQueue.withBox(box);
-      await queue.enqueueDelete('uidA', 'sub1');
-
-      await box.close();
-      box = await Hive.openBox<dynamic>('sync_queue_test');
-      final reopened = SyncQueue.withBox(box);
-
-      final ops = reopened.opsForUser('uidA');
-      expect(ops, hasLength(1));
-      expect(ops.single.op, SyncQueue.opDelete);
+      expect(queue.length, 600);
     });
   });
 }

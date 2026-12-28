@@ -13,6 +13,7 @@ class AccountLedger {
   static final AccountLedger _instance = AccountLedger._();
 
   static const String _ownerKey = 'dataOwner';
+  static const String _unverifiedKey = 'unverified';
   static String _syncedKey(String uid) => 'synced:$uid';
 
   Box<dynamic>? _debugBox;
@@ -61,6 +62,23 @@ class AccountLedger {
     final before = known.length;
     known.removeAll(ids.toSet());
     if (known.length != before) await _save(uid, known);
+  }
+
+  /// Subs that were on this device before it kept this ledger and may be
+  /// another member's copies rather than the account's own version.
+  Set<String> get unverified =>
+      ((_box?.get(_unverifiedKey) as List?) ?? const <dynamic>[])
+          .cast<String>()
+          .toSet();
+
+  Future<void> setUnverified(Set<String> ids) async {
+    if (ids.isEmpty) {
+      if (_box?.containsKey(_unverifiedKey) ?? false) {
+        await _box?.delete(_unverifiedKey);
+      }
+    } else {
+      await _box?.put(_unverifiedKey, ids.toList());
+    }
   }
 
   /// Forget what [uid]'s cloud holds, so nothing local counts as deleted.

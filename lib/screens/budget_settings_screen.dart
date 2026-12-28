@@ -28,6 +28,18 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
     final budget =
         ref.read(displayBudgetProvider).settings.overallMonthlyBudget;
     if (budget != null) _overallBudgetController.text = _editable(budget);
+    // The exchange rate may arrive while this is open. What the user has
+    // typed stays.
+    ref.listenManual(displayBudgetProvider, (before, now) {
+      String textOf(DisplayBudget? b) {
+        final amount = b?.settings.overallMonthlyBudget;
+        return amount == null ? '' : _editable(amount);
+      }
+
+      if (_overallBudgetController.text == textOf(before)) {
+        _overallBudgetController.text = textOf(now);
+      }
+    });
   }
 
   /// [amount] for a text field: no needless ".00", but never without cents

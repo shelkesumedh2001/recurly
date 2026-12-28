@@ -730,7 +730,11 @@ class SettingsScreen extends ConsumerWidget {
         await CreditCardService().deleteAll();
         await CustomCategoryService().deleteAll();
         await BudgetService().saveSettings(BudgetSettings());
-        if (uid != null) await SyncQueue().removeAllFor(uid);
+        if (uid != null) {
+          await SyncQueue().removeAllFor(uid);
+        } else if (AccountLedger().dataOwner case final owner?) {
+          await SyncQueue().cancelPushes(owner);
+        }
       } finally {
         if (uid != null) {
           await sync.initialize(uid);

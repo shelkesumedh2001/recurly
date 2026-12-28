@@ -80,8 +80,8 @@ class SplitService {
     // The sub and the proposals together: a proposal is useless while the
     // member can't read the sub, and a sub shouldn't become visible without
     // one. Fails offline instead of being sent, out of date, later.
-    final (updated, removed) =
-        await _timed(_firestore.runTransaction((tx) async {
+    final updated =
+        await _splitTransaction<Subscription>((tx, {required dropMembers}) async {
       final data = (await tx.get(ref)).data();
       if (data == null && wasSynced) {
         throw Exception('It was deleted on another device');
@@ -115,23 +115,42 @@ class SplitService {
           ).toJson(),
         );
       }
-      return (updated, plan.removed);
-    }),);
+      if (dropMembers) {
+        for (final partnerUid in plan.removed) {
+          _dropMember(tx, partnerUid, subId);
+        }
+      }
+      return updated;
+    });
 
     await _db.updateSubscription(updated);
     await AccountLedger().addSynced(ownerUid, [subId]);
-    for (final partnerUid in removed) {
-      await _dropMember(partnerUid, subId);
+  }
+
+  /// Run [change] with `dropMembers` true, so that it also deletes the copies
+  /// and proposals of members taken off the split. Only household members may
+  /// be reached that way: if one has left, once more without. Their own
+  /// device drops both then.
+  Future<T> _splitTransaction<T>(
+    Future<T> Function(Transaction tx, {required bool dropMembers}) change,
+  ) async {
+    try {
+      return await _timed(
+        _firestore.runTransaction((tx) => change(tx, dropMembers: true)),
+      );
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+      return _timed(
+        _firestore.runTransaction((tx) => change(tx, dropMembers: false)),
+      );
     }
   }
 
-  /// A member's copy and proposal of [subId] (household members may delete
-  /// both). Their device would also drop the copy on its own once the
-  /// owner's doc no longer names them.
-  Future<void> _dropMember(String partnerUid, String subId) async {
+  void _dropMember(Transaction tx, String partnerUid, String subId) {
     final user = _firestore.collection('users').doc(partnerUid);
-    await _timed(user.collection('subscriptions').doc(subId).delete());
-    await _timed(user.collection('split_proposals').doc(subId).delete());
+    tx
+      ..delete(user.collection('subscriptions').doc(subId))
+      ..delete(user.collection('split_proposals').doc(subId));
   }
 
   /// Accept a split proposal, at the terms the member was shown.
@@ -307,9 +326,17 @@ class SplitService {
     };
 
     final now = DateTime.now();
-    final named = await _timed(_firestore.runTransaction((tx) async {
+    await _splitTransaction<void>((tx, {required dropMembers}) async {
       final data = (await tx.get(ownerSubRef)).data();
-      if (data == null) return const <String>[];
+      if (dropMembers) {
+        for (final e in (data?['splitWith'] as List<dynamic>?) ?? const []) {
+          if ((e as Map)['uid'] case final String uid) members.add(uid);
+        }
+        for (final uid in members) {
+          _dropMember(tx, uid, subId);
+        }
+      }
+      if (data == null) return;
       tx.update(ownerSubRef, {
         'splitWith': FieldValue.delete(),
         if (data['splitMadeVisible'] == true) ...{
@@ -318,16 +345,7 @@ class SplitService {
         },
         'updatedAt': now.toUtc().toIso8601String(),
       });
-      return [
-        for (final e in (data['splitWith'] as List<dynamic>?) ?? const [])
-          if ((e as Map)['uid'] case final String uid) uid,
-      ];
-    }),);
-    members.addAll(named);
-
-    for (final uid in members) {
-      await _dropMember(uid, subId);
-    }
+    });
 
     if (local != null) {
       await _db.updateSubscription(local.withoutSplit(updatedAt: now));
