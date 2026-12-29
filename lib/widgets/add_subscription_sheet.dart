@@ -134,7 +134,8 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   @override
   void initState() {
     super.initState();
-    _visibleByDefault = ref.read(preferencesProvider).householdShareAll;
+    _visibleByDefault =
+        ref.read(subscriptionProvider.notifier).sharesNewSubs;
     // Populate form if editing
     if (_isEditMode) {
       final sub = widget.subscription!;

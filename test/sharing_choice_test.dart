@@ -615,6 +615,12 @@ void main() {
         expect(phone.subs.get('tv')!.sharedWithAll, isFalse);
         // Who of them had chosen it is unknown: only for this phone.
         expect(await inProfile(_member), isNull);
+        await phone.close();
+
+        // Also while the setting on the phone is still the other one's.
+        await phone.open(Offline(fs), uid: _member);
+        expect(phone.app.sharesNewSubs, isFalse);
+        expect(phone.app.sharingOfNew().withAll, isFalse);
       });
 
       test('is not noted as the setting of all accounts', () async {

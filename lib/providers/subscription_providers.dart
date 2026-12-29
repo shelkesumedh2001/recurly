@@ -299,6 +299,16 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     await loadSubscriptions();
   }
 
+  /// Whether new subs start visible. Not simply the setting on the device: that
+  /// can be another account's until this one's profile has arrived.
+  bool get sharesNewSubs {
+    final setting = _ref.read(preferencesProvider).householdShareAll;
+    final uid = _ref.read(currentFirebaseUserProvider)?.uid;
+    return uid == null
+        ? setting
+        : AccountLedger().sharesAll(uid, setting: setting);
+  }
+
   /// Who sees a new sub: as [chosen] for it, or else as all others.
   ///
   /// Then it follows the choice made for those, with the time of that one. A
@@ -306,8 +316,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   /// new sub, too. But if the user was told that only they can see it ([shown]
   /// is false), that stays.
   SharingChoice sharingOfNew({bool? chosen, bool shown = true}) {
-    final withAll = chosen ??
-        (shown && _ref.read(preferencesProvider).householdShareAll);
+    final withAll = chosen ?? (shown && sharesNewSubs);
     final uid = _ref.read(currentFirebaseUserProvider)?.uid;
     final forAll = uid == null ? null : AccountLedger().sharingChoice(uid);
     if (chosen != null || !withAll) {
@@ -328,11 +337,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     if (uid != null) {
       unawaited(AccountLedger().noteSharedSetting(setting: setting));
     }
-    if (uid == null
-        ? setting
-        : AccountLedger().sharesAll(uid, setting: setting)) {
-      return;
-    }
+    if (sharesNewSubs) return;
     final settled = await _databaseService.updateWhere(
       // Without an owner: about to be put under this account.
       (sub) => (sub.ownerUid ?? uid) == uid &&

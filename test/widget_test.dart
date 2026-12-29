@@ -1198,6 +1198,27 @@ void main() {
     });
   });
 
+  testWidgets('a new subscription starts with the choice of the account',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith((ref) => Stream.value(null)),
+          isInHouseholdProvider.overrideWithValue(true),
+          // The setting on the phone is still the one of another account.
+          subscriptionProvider
+              .overrideWith((ref) => _AddedSubs(ref)..sharesNew = false),
+        ],
+        child: const MaterialApp(home: Scaffold(body: AddSubscriptionSheet())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Only you can see it'), findsOneWidget);
+  });
+
   testWidgets('a new subscription stays private if the form said so',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(800, 3000);
@@ -1306,6 +1327,10 @@ class _AddedSubs extends SubscriptionNotifier {
       : super(DatabaseService(), _StubNotificationService(), ref);
 
   Subscription? added;
+  bool? sharesNew;
+
+  @override
+  bool get sharesNewSubs => sharesNew ?? super.sharesNewSubs;
 
   @override
   Future<void> addSubscription(Subscription subscription) async =>
