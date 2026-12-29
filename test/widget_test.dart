@@ -970,7 +970,11 @@ void main() {
       });
     }
 
-    Future<void> mountEditSheet(WidgetTester tester, Subscription sub) async {
+    Future<void> mountEditSheet(
+      WidgetTester tester,
+      Subscription sub, {
+      bool inHousehold = false,
+    }) async {
       tester.view.physicalSize = const Size(800, 3000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -981,6 +985,7 @@ void main() {
         ProviderScope(
           overrides: [
             authStateProvider.overrideWith((ref) => Stream.value(null)),
+            if (inHousehold) isInHouseholdProvider.overrideWithValue(true),
             // The real singleton's plugin calls neither complete nor fail
             // promptly on the test host, and futures it leaves in flight
             // hang the NEXT test's save — stub it so the save chain runs
@@ -1066,6 +1071,52 @@ void main() {
         expect(saved.price, 12.99);
         expect(saved.firstBillDate, DateTime(2021, 1, 15));
       });
+    });
+
+    testWidgets('says who sees the subscription now',
+        (WidgetTester tester) async {
+      final sub = Subscription(
+        id: 'edit-sharing',
+        name: 'Gym',
+        price: 9.99,
+        billingCycle: BillingCycle.monthly,
+        firstBillDate: DateTime(2026, 1, 15),
+        category: SubscriptionCategory.entertainment,
+        createdAt: DateTime(2026),
+        sharedWithAll: false,
+      );
+      await seedIntoFreshBox(tester, sub);
+      await mountEditSheet(tester, sub, inHousehold: true);
+      expect(find.text('Only you can see it'), findsOneWidget);
+
+      // On another device, while the form is open.
+      Future<void> change(Subscription changed) async {
+        await tester
+            .runAsync(() => DatabaseService().updateSubscription(changed));
+        final element = tester.element(find.byType(AddSubscriptionSheet));
+        await tester.runAsync(
+          () => ProviderScope.containerOf(element)
+              .read(subscriptionProvider.notifier)
+              .loadSubscriptions(),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await change(
+        sub.copyWith(sharing: (withAll: true, at: DateTime(2026, 2))),
+      );
+      expect(find.text('Only you can see it'), findsNothing);
+      await change(
+        sub.copyWith(
+          splitWith: [
+            {'uid': 'uid-b', 'sharePercent': 50.0, 'accepted': false},
+          ],
+        ),
+      );
+      expect(
+        find.text('Split subscriptions are always visible'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a new price on the day a trial ends counts for its bill',

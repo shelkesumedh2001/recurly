@@ -120,11 +120,21 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
   bool get _householdVisible =>
       _shareChoice ??
-      widget.subscription?.sharedWithAll ??
+      _saved?.sharedWithAll ??
       _visibleByDefault;
 
+  /// The edited sub as it is now. Who sees it may have been changed on another
+  /// device while the form is open, and saving keeps that.
+  Subscription? get _saved {
+    final edited = widget.subscription;
+    return edited == null
+        ? null
+        : ref.read(databaseServiceProvider).getSubscriptionById(edited.id) ??
+            edited;
+  }
+
   bool get _isSplit {
-    final sub = widget.subscription;
+    final sub = _saved;
     if (sub?.splitWith?.isNotEmpty ?? false) return true;
     final owner = sub?.ownerUid;
     final me = ref.read(localDataUidProvider);
@@ -236,6 +246,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
         (_, shareAll) {
       if (!shareAll) setState(() => _visibleByDefault = false);
     });
+    if (_isEditMode) ref.watch(subscriptionProvider);
     final theme = Theme.of(context);
     final mediaQuery = MediaQuery.of(context);
 
