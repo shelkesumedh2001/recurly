@@ -833,6 +833,23 @@ void main() {
       expect((await gymDoc())['sharedWithAll'], isFalse);
     });
 
+    test('also when the choice arrives later', () async {
+      await cloud().doc('gym').set(
+            sub('gym', split: true).toJson()
+              ..remove('sharedWithAll')
+              ..remove('sharingChosenAt'),
+          );
+      final profile = fs.collection('users').doc(_me);
+      await phone.open(fs);
+      expect(phone.gym.sharedWithAll, isTrue);
+      await profile.update(
+        UserProfile.withSharing((withAll: false, at: time(5))),
+      );
+      await settle();
+      await settle();
+      expect(phone.gym.sharedWithAll, isFalse);
+    });
+
     test('leaves it visible otherwise', () async {
       await endSplit(shareAll: true);
       expect(await isVisible(), isTrue);

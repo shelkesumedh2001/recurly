@@ -89,6 +89,7 @@ final sharingChoiceSyncProvider = Provider<void>((ref) {
 
   final syncService = ref.watch(syncServiceProvider);
   final preferences = ref.read(preferencesProvider.notifier);
+  final subscriptions = ref.read(subscriptionProvider.notifier);
   final setting = ref.read(preferencesProvider).householdShareAll;
   bool sharesAll() => AccountLedger().sharesAll(uid, setting: setting);
 
@@ -107,6 +108,8 @@ final sharingChoiceSyncProvider = Provider<void>((ref) {
     if (syncService.currentUid != uid) return;
     final shareAll = sharesAll();
     if (shareAll != setting) await preferences.setHouseholdShareAll(shareAll);
+    // Splits from older versions depend on it, and may be here already.
+    if (!shareAll) await subscriptions.settleOldSplits();
   }
 
   unawaited(settle());
