@@ -265,6 +265,10 @@ class SettingsScreen extends ConsumerWidget {
     if (next != null && context.mounted) {
       await maybeShowNotificationPrimer(context, ref, next);
     }
+    final card = soonestDue(CreditCardService().getAllCards());
+    if (next == null && card != null && context.mounted) {
+      await maybeShowCardNotificationPrimer(context, ref, card);
+    }
 
     // Last, so the message doesn't cover the prompt's buttons.
     showAppToast(result.summary);

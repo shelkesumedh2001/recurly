@@ -5,9 +5,11 @@ import 'package:intl/intl.dart';
 import '../models/credit_card.dart';
 import '../providers/credit_card_providers.dart';
 import '../providers/currency_providers.dart';
+import '../providers/today_provider.dart';
 import '../utils/adaptive.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/common/app_empty_state.dart';
+import '../widgets/notification_primer.dart';
 
 /// Manage tracked credit cards: statement cutoff day, payment due day,
 /// and which subscriptions land on the current statement.
@@ -57,6 +59,7 @@ class _CardTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(todayProvider);
     final theme = Theme.of(context);
     final dateFormat = DateFormat('MMM d');
     final charges = ref.watch(cardStatementChargesProvider(card.id));
@@ -154,8 +157,8 @@ Future<void> _showCardSheet(
   BuildContext context,
   WidgetRef ref, {
   CreditCardInfo? card,
-}) {
-  return showModalBottomSheet(
+}) async {
+  final saved = await showModalBottomSheet<CreditCardInfo>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -167,6 +170,9 @@ Future<void> _showCardSheet(
       child: _CardFormSheet(card: card),
     ),
   );
+  if (saved != null && context.mounted) {
+    await maybeShowCardNotificationPrimer(context, ref, saved);
+  }
 }
 
 class _CardFormSheet extends ConsumerStatefulWidget {
@@ -205,22 +211,22 @@ class _CardFormSheetState extends ConsumerState<_CardFormSheet> {
     final notifier = ref.read(creditCardsProvider.notifier);
     final name = _nameController.text.trim();
 
+    final CreditCardInfo saved;
     if (_isEditing) {
-      await notifier.updateCard(
-        widget.card!.copyWith(
-          name: name,
-          cutoffDay: _cutoffDay,
-          dueDay: _dueDay,
-        ),
+      saved = widget.card!.copyWith(
+        name: name,
+        cutoffDay: _cutoffDay,
+        dueDay: _dueDay,
       );
+      await notifier.updateCard(saved);
     } else {
-      await notifier.addCard(
+      saved = await notifier.addCard(
         name: name,
         cutoffDay: _cutoffDay,
         dueDay: _dueDay,
       );
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) Navigator.pop(context, saved);
     showAppToast(_isEditing ? 'Card updated' : '$name added');
   }
 

@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthglass/models/app_preferences.dart';
+import 'package:monthglass/models/credit_card.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
 import 'package:monthglass/widgets/notification_primer.dart';
@@ -41,6 +42,51 @@ void main() {
       final later = fixture().copyWith(id: 'b', firstBillDate: DateTime(2026, 1, 30));
       expect(soonestRenewal([later, fixture()])!.id, 'netflix');
       expect(soonestRenewal([]), isNull);
+    });
+  });
+
+  group('for a card', () {
+    CreditCardInfo card(String name, int dueDay) => CreditCardInfo(
+          id: name,
+          name: name,
+          cutoffDay: 15,
+          dueDay: dueDay,
+          createdAt: DateTime(2026),
+        );
+
+    test('soonestDue picks the card that is due next', () {
+      withClock(Clock.fixed(DateTime(2026, 11, 10)), () {
+        expect(soonestDue([card('a', 5), card('b', 12)])!.id, 'b');
+        expect(soonestDue([]), isNull);
+      });
+    });
+
+    test('names the reminder that comes first', () {
+      final prefs = AppPreferences();
+      String lead(DateTime now) => withClock(
+            Clock.fixed(now),
+            () => cardLeadDescriptionFor(prefs, card('Amex', 5)),
+          );
+      expect(lead(DateTime(2026, 11)), '3 days before');
+      // Too late for all of them on the day itself, in the evening.
+      expect(lead(DateTime(2026, 11, 5, 23)), endsWith('before'));
+    });
+
+    testWidgets('asks about its next payment', (tester) async {
+      await withClock(Clock.fixed(DateTime(2026, 11)), () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: NotificationPrimerSheet.card(
+                card: card('Amex', 5),
+                leadDescription: '3 days before',
+              ),
+            ),
+          ),
+        );
+        expect(find.textContaining('Amex payment is due on Nov 5'), findsOneWidget);
+        expect(find.textContaining('3 days before'), findsOneWidget);
+      });
     });
   });
 

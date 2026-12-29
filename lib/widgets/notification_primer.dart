@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/app_preferences.dart';
+import '../models/credit_card.dart';
 import '../models/subscription.dart';
 import '../providers/preferences_providers.dart';
 import '../services/notification_service.dart';
@@ -10,7 +11,7 @@ import '../theme/app_tokens.dart';
 import 'common/app_bottom_sheet.dart';
 
 /// Offers renewal reminders once, right after the user's first subscription
-/// is saved (or a backup is restored) — and only if they say yes do we fire the Android 13+ system
+/// or card is saved (or a backup is restored) — and only if they say yes do we fire the Android 13+ system
 /// permission dialog.
 ///
 /// Why this exists: the request used to run inside `main()` before
@@ -28,6 +29,36 @@ Future<void> maybeShowNotificationPrimer(
   BuildContext context,
   WidgetRef ref,
   Subscription subscription,
+) =>
+    _maybeShow(
+      context,
+      ref,
+      (prefs) => NotificationPrimerSheet(
+        subscription: subscription,
+        leadDescription: leadDescriptionFor(prefs, subscription),
+      ),
+    );
+
+/// The same question for someone who only tracks cards: the reminders of a
+/// payment need the permission just as much.
+Future<void> maybeShowCardNotificationPrimer(
+  BuildContext context,
+  WidgetRef ref,
+  CreditCardInfo card,
+) =>
+    _maybeShow(
+      context,
+      ref,
+      (prefs) => NotificationPrimerSheet.card(
+        card: card,
+        leadDescription: cardLeadDescriptionFor(prefs, card),
+      ),
+    );
+
+Future<void> _maybeShow(
+  BuildContext context,
+  WidgetRef ref,
+  Widget Function(AppPreferences prefs) sheet,
 ) async {
   final prefs = ref.read(preferencesProvider);
   final preferencesNotifier = ref.read(preferencesProvider.notifier);
@@ -64,10 +95,7 @@ Future<void> maybeShowNotificationPrimer(
   if (!context.mounted) return;
   final wantsReminders = await showAppSheet<bool>(
     context,
-    builder: (sheetContext) => NotificationPrimerSheet(
-      subscription: subscription,
-      leadDescription: leadDescriptionFor(prefs, subscription),
-    ),
+    builder: (_) => sheet(prefs),
   );
 
   // Asked once, however they answered — including a swipe-away.
@@ -84,6 +112,14 @@ Future<void> maybeShowNotificationPrimer(
     // flow. Settings > Notifications remains the recovery path.
     debugPrint('Notification primer: permission request failed: $e');
   }
+}
+
+/// The card in [cards] whose payment is due next, to ask about after a restore.
+CreditCardInfo? soonestDue(List<CreditCardInfo> cards) {
+  if (cards.isEmpty) return null;
+  return cards.reduce(
+    (a, b) => b.nextDueDate.isBefore(a.nextDueDate) ? b : a,
+  );
 }
 
 /// The sub in [subs] that bills next, to ask about after a restore.
@@ -135,30 +171,64 @@ String leadDescriptionFor(AppPreferences prefs, Subscription subscription) {
   final first = reminders.first;
   // Too late for the coming bill: don't promise a reminder for it.
   final missesNext = first.billDate.isAfter(subscription.nextBillDate);
+  return _leadText(first, missesNext: missesNext, event: 'bill');
+}
+
+/// [leadDescriptionFor] a card payment.
+@visibleForTesting
+String cardLeadDescriptionFor(AppPreferences prefs, CreditCardInfo card) {
+  final reminders = NotificationService.cardReminders(card, prefs);
+  if (reminders.isEmpty) return 'before it is due';
+  final first = reminders.first;
+  return _leadText(
+    first,
+    missesNext: first.billDate.isAfter(card.nextDueDate),
+    event: 'payment',
+  );
+}
+
+String _leadText(
+  Reminder first, {
+  required bool missesNext,
+  required String event,
+}) {
   final lead = switch (first.daysBefore) {
     0 => missesNext ? 'on the day of' : 'on the day',
     1 => 'the day before',
     final days => '$days days before',
   };
-  return missesNext ? '$lead each bill after that' : lead;
+  return missesNext ? '$lead each $event after that' : lead;
 }
 
 /// The primer's contents: a real date from a real subscription, and two
 /// plain choices. Pops `true` only on an explicit yes.
 class NotificationPrimerSheet extends StatelessWidget {
-  const NotificationPrimerSheet({
+  NotificationPrimerSheet({
     super.key,
-    required this.subscription,
-    required this.leadDescription,
-  });
+    required Subscription subscription,
+    required String leadDescription,
+  })  : _question = 'Want a heads-up before it bills?',
+        _message = '${subscription.name} bills on '
+            '${_day(subscription.nextBillDate)}. Monthglass can remind you '
+            '$leadDescription, so a renewal never catches you out.';
 
-  final Subscription subscription;
-  final String leadDescription;
+  NotificationPrimerSheet.card({
+    super.key,
+    required CreditCardInfo card,
+    required String leadDescription,
+  })  : _question = 'Want a heads-up before it is due?',
+        _message = 'Your ${card.name} payment is due on '
+            '${_day(card.nextDueDate)}. Monthglass can remind you '
+            '$leadDescription, so you never miss a payment.';
+
+  final String _question;
+  final String _message;
+
+  static String _day(DateTime date) => DateFormat('MMM d').format(date);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final billDate = DateFormat('MMM d').format(subscription.nextBillDate);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
@@ -180,7 +250,7 @@ class NotificationPrimerSheet extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            'Want a heads-up before it bills?',
+            _question,
             style: theme.textTheme.titleLarge?.copyWith(
               fontWeight: FontWeight.w700,
               letterSpacing: -0.3,
@@ -188,8 +258,7 @@ class NotificationPrimerSheet extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '${subscription.name} bills on $billDate. Monthglass can remind you '
-            '$leadDescription, so a renewal never catches you out.',
+            _message,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
               height: 1.4,
