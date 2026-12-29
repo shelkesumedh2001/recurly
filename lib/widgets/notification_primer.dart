@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -33,6 +34,7 @@ Future<void> maybeShowNotificationPrimer(
     _maybeShow(
       context,
       ref,
+      (prefs) => NotificationService.remindersFor(subscription, prefs),
       (prefs) => NotificationPrimerSheet(
         subscription: subscription,
         leadDescription: leadDescriptionFor(prefs, subscription),
@@ -49,6 +51,7 @@ Future<void> maybeShowCardNotificationPrimer(
     _maybeShow(
       context,
       ref,
+      (prefs) => NotificationService.cardReminders(card, prefs),
       (prefs) => NotificationPrimerSheet.card(
         card: card,
         leadDescription: cardLeadDescriptionFor(prefs, card),
@@ -58,6 +61,7 @@ Future<void> maybeShowCardNotificationPrimer(
 Future<void> _maybeShow(
   BuildContext context,
   WidgetRef ref,
+  List<Reminder> Function(AppPreferences prefs) reminders,
   Widget Function(AppPreferences prefs) sheet,
 ) async {
   final prefs = ref.read(preferencesProvider);
@@ -69,6 +73,9 @@ Future<void> _maybeShow(
   // state; this line just avoids the platform-channel read on every add
   // once the primer is settled. Deleting it changes nothing but cost.
   if (prefs.notificationPrimerShown || !prefs.notificationsEnabled) return;
+  // Nothing to be reminded of with the kinds that are switched on: a card has
+  // none a week ahead. The question stays for later.
+  if (!_anyToCome(reminders(prefs))) return;
 
   // The permission plugin talks over a platform channel, and this whole
   // flow runs un-awaited from a button handler — a throw here would surface
@@ -114,6 +121,10 @@ Future<void> _maybeShow(
   }
 }
 
+/// One whose time has just passed may still be in the list.
+bool _anyToCome(List<Reminder> reminders) =>
+    reminders.any((reminder) => reminder.fireAt.isAfter(clock.now()));
+
 /// The card in [cards] whose payment is due next, to ask about after a restore.
 CreditCardInfo? soonestDue(List<CreditCardInfo> cards) {
   if (cards.isEmpty) return null;
@@ -122,8 +133,16 @@ CreditCardInfo? soonestDue(List<CreditCardInfo> cards) {
   );
 }
 
-/// The sub in [subs] that bills next, to ask about after a restore.
-Subscription? soonestRenewal(List<Subscription> subs) {
+/// The sub in [subs] that bills next among those with a reminder, to ask about
+/// after a restore.
+Subscription? soonestRenewal(
+  List<Subscription> subs,
+  AppPreferences preferences,
+) {
+  subs = [
+    for (final sub in subs)
+      if (_anyToCome(NotificationService.remindersFor(sub, preferences))) sub,
+  ];
   if (subs.isEmpty) return null;
   return subs.reduce(
     (a, b) => b.nextBillDate.isBefore(a.nextBillDate) ? b : a,

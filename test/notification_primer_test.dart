@@ -5,6 +5,7 @@ import 'package:monthglass/models/app_preferences.dart';
 import 'package:monthglass/models/credit_card.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/services/notification_service.dart';
 import 'package:monthglass/widgets/notification_primer.dart';
 
 /// Pins the notification primer: who gets asked, when, at most how often,
@@ -40,8 +41,29 @@ void main() {
   test('soonestRenewal picks the sub that bills next', () {
     withClock(Clock.fixed(DateTime(2026, 7, 16)), () {
       final later = fixture().copyWith(id: 'b', firstBillDate: DateTime(2026, 1, 30));
-      expect(soonestRenewal([later, fixture()])!.id, 'netflix');
-      expect(soonestRenewal([]), isNull);
+      final prefs = AppPreferences();
+      expect(soonestRenewal([later, fixture()], prefs)!.id, 'netflix');
+      expect(soonestRenewal([], prefs), isNull);
+
+      // With only reminders of trials, one that has none is passed over.
+      final trials = AppPreferences(
+        reminder7DaysEnabled: false,
+        reminder3DaysEnabled: false,
+        reminder1DayEnabled: false,
+        reminderOnDayEnabled: false,
+      );
+      final trial = fixture().copyWith(
+        id: 'trial',
+        isFreeTrial: true,
+        trialEndDate: DateTime(2026, 7, 28),
+      );
+      expect(soonestRenewal([fixture(), trial], trials)!.id, 'trial');
+
+      // Nor does a reminder count whose time was a moment ago.
+      final last = NotificationService.remindersFor(trial, trials).last.fireAt;
+      withClock(Clock.fixed(last.add(const Duration(minutes: 10))), () {
+        expect(soonestRenewal([trial], trials), isNull);
+      });
     });
   });
 

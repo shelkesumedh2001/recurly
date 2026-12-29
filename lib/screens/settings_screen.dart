@@ -17,6 +17,7 @@ import '../providers/category_providers.dart';
 import '../providers/credit_card_providers.dart';
 import '../providers/currency_providers.dart';
 import '../providers/household_providers.dart';
+import '../providers/preferences_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../providers/sync_providers.dart';
 import '../providers/theme_providers.dart';
@@ -261,7 +262,10 @@ class SettingsScreen extends ConsumerWidget {
 
     // On a new phone nothing has asked for notification permission yet, and
     // without it the reminders scheduled above would never show.
-    final next = soonestRenewal(DatabaseService().getActiveSubscriptions());
+    final next = soonestRenewal(
+      DatabaseService().getActiveSubscriptions(),
+      ref.read(preferencesProvider),
+    );
     if (next != null && context.mounted) {
       await maybeShowNotificationPrimer(context, ref, next);
     }

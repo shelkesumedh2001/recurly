@@ -115,7 +115,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _remindersToOffer = true;
       return;
     }
-    final next = soonestRenewal(ref.read(subscriptionProvider).value ?? []);
+    final next = soonestRenewal(
+      ref.read(subscriptionProvider).value ?? [],
+      ref.read(preferencesProvider),
+    );
     if (next != null) await maybeShowNotificationPrimer(context, ref, next);
   }
 
