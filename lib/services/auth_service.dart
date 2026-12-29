@@ -491,7 +491,8 @@ Future<bool> ensureUserProfileDoc(
   final at = (now ?? DateTime.now()).toIso8601String();
   await ref.set({
     'uid': uid,
-    'displayName': displayName,
+    // An empty one could replace the name another call has just written.
+    if (displayName.isNotEmpty) 'displayName': displayName,
     'email': email,
     'photoUrl': photoUrl,
     'isPro': false,

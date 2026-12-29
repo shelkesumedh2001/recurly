@@ -73,6 +73,14 @@ void main() {
     expect(data['displayName'], 'Sam');
   });
 
+  test('does not take the name from a profile created at the same time',
+      () async {
+    await ensure(name: '');
+    final profile = fs.collection('users').doc('u1');
+    final data = (await profile.get()).data()!;
+    expect(data.containsKey('displayName'), isFalse);
+  });
+
   test('gives a name to a profile created before it was known', () async {
     await ensure(name: '');
     final profile = fs.collection('users').doc('u1');
