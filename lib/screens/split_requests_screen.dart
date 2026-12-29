@@ -34,15 +34,18 @@ class SplitRequestsScreen extends ConsumerWidget {
               );
             }
 
-            return ListView.builder(
+            return ListView(
               padding: const EdgeInsets.all(20),
-              itemCount: proposals.length,
-              itemBuilder: (context, index) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: SplitProposalCard(proposal: proposals[index]),
-                );
-              },
+              children: [
+                for (final proposal in proposals)
+                  Padding(
+                    // An answered one goes from the list while its card is
+                    // still busy: the next must not take over that card.
+                    key: ValueKey((proposal.ownerUid, proposal.subId)),
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: SplitProposalCard(proposal: proposal),
+                  ),
+              ],
             );
           },
           loading: () => const Center(child: CircularProgressIndicator()),
