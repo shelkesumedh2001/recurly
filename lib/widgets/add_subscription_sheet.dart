@@ -918,9 +918,12 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
         // Detect price change and record history
         List<Map<String, dynamic>>? updatedPriceHistory = existing.priceHistory;
-        // A trial that has ended bills at its recurring price, also while the
-        // user hasn't confirmed it yet.
-        final ended = existing.isTrialExpired;
+        // From the day a trial ends it bills at its recurring price, also
+        // while the user hasn't confirmed it yet.
+        final trialEnd = existing.trialEndDate;
+        final ended = existing.isFreeTrial &&
+            trialEnd != null &&
+            calendarDaysBetween(trialEnd, _today) >= 0;
         final oldCharge = ended ? existing.chargePerRenewal : existing.price;
         final newCharge =
             ended && _isFreeTrial ? priceAfterTrial ?? newPrice : newPrice;

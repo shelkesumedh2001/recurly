@@ -11,6 +11,7 @@ class PendingSyncOp {
     required this.op,
     required this.queuedAt,
     this.data,
+    this.setsVisibility = false,
     required this.key,
   });
 
@@ -24,6 +25,9 @@ class PendingSyncOp {
   /// The sub itself, for a push whose local copy was removed because another
   /// account signed in on this device. Null otherwise: the local copy counts.
   final Map<String, dynamic>? data;
+
+  /// Whether the user chose who sees the sub in one of the queued changes.
+  final bool setsVisibility;
 
   /// Where the op is stored.
   final dynamic key;
@@ -78,8 +82,17 @@ class SyncQueue {
     String uid,
     String subId, {
     Map<String, dynamic>? data,
+    bool setsVisibility = false,
   }) =>
-      _enqueue(uid, subId, opPush, data: data);
+      _enqueue(
+        uid,
+        subId,
+        opPush,
+        data: data,
+        // Not forgotten when a later change of the sub takes its place.
+        setsVisibility:
+            setsVisibility || (opFor(uid, subId)?.setsVisibility ?? false),
+      );
 
   /// Queue a remote hard-delete.
   Future<void> enqueueDelete(String uid, String subId) =>
@@ -90,6 +103,7 @@ class SyncQueue {
     String subId,
     String op, {
     Map<String, dynamic>? data,
+    bool setsVisibility = false,
   }) async {
     // Before 1.1.0 the key was the subscription id alone.
     final old = _box.get(subId);
@@ -100,6 +114,7 @@ class SyncQueue {
       'op': op,
       'queuedAt': _clock().toIso8601String(),
       if (data != null) 'data': data,
+      if (setsVisibility) 'setsVisibility': true,
     });
   }
 
@@ -110,12 +125,15 @@ class SyncQueue {
   /// Remove [op] after it has been replayed. A newer op queued for the same
   /// sub in the meantime stays.
   Future<void> remove(PendingSyncOp op) async {
+    if (isCurrent(op)) await _box.delete(op.key);
+  }
+
+  /// Whether [op] is still waiting, and not replaced by a newer one.
+  bool isCurrent(PendingSyncOp op) {
     final raw = _box.get(op.key);
-    if (raw is Map &&
+    return raw is Map &&
         raw['queuedAt'] == op.queuedAt.toIso8601String() &&
-        raw['op'] == op.op) {
-      await _box.delete(op.key);
-    }
+        raw['op'] == op.op;
   }
 
   /// Drop the uploads waiting for [uid], but not the deletes.
@@ -175,6 +193,7 @@ class SyncQueue {
           queuedAt:
               DateTime.tryParse(raw['queuedAt'] as String? ?? '') ?? _clock(),
           data: (raw['data'] as Map?)?.cast<String, dynamic>(),
+          setsVisibility: raw['setsVisibility'] == true,
         ),
       );
     }

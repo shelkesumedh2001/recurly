@@ -195,6 +195,9 @@ class AuthService {
   Future<void> _deleteCloudAccount(User user) async {
     final uid = user.uid;
 
+    // The newest version of everything, while the cloud is untouched.
+    await SyncService().importCloudData(uid);
+
     // Leave/disband household. A failed partner-profile update must not
     // strand the deletion: the partner's device self-heals via
     // householdCleanupProvider once the household doc disappears. Without a

@@ -371,6 +371,35 @@ void main() {
     expect((await cloud(a).get()).docs, isEmpty);
   });
 
+  test('deleting the account keeps an edit that was not uploaded', () async {
+    await cloud(a).doc('s').set(sub('s', owner: a, price: 1).toJson());
+    await subs.put(
+      's',
+      sub('s', owner: a, price: 2, updatedAt: DateTime(2026, 12, 8)),
+    );
+    await SyncService().importCloudData(a);
+    // Leaving the household stamps the cloud's version.
+    await cloud(a).doc('s').update({
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+    });
+    await SyncService().deleteCloudData(a, forGood: true);
+    expect(subs.get('s')!.price, 2);
+  });
+
+  test('a sub deleted while older changes upload stays deleted', () async {
+    await cloud(a).doc('s').set(sub('s', owner: a).toJson());
+    await SyncQueue().enqueuePush(a, 'first', data: sub('first').toJson());
+    await SyncQueue().enqueuePush(
+      a,
+      's',
+      data: sub('s', owner: a, updatedAt: DateTime(2026, 12, 9)).toJson(),
+    );
+    final draining = SyncService().drainPendingOps(a);
+    await SyncService().deleteRemoteSubscription(a, 's');
+    await draining;
+    expect((await cloud(a).doc('s').get()).exists, isFalse);
+  });
+
   test('deleting the account clears the cloud and keeps the local data',
       () async {
     await cloud(a).doc('mine').set(
@@ -528,6 +557,60 @@ void main() {
       await SyncService().syncSplits(a, members: {'uid-c'});
       final entries = (await cloud(a).doc('gym').get()).data()!['splitWith'];
       expect((entries as List).single, half('uid-c').single);
+    });
+
+    test('a member leaving does not bring back an old price', () async {
+      // This device still has the price from before.
+      await cloud(a).doc('gym').set(
+            sub(
+              'gym',
+              owner: a,
+              price: 120,
+              split: half(b),
+              updatedAt: DateTime(2026, 12, 5),
+            ).toJson(),
+          );
+      await signIn(a);
+      await subs.put('gym', sub('gym', owner: a, split: half(b)));
+      await SyncService().syncSplits(a, members: const {});
+      final doc = (await cloud(a).doc('gym').get()).data()!;
+      expect((doc['price'], doc['splitWith']), (120, null));
+      expect(subs.get('gym')!.price, 120);
+      expect(subs.get('gym')!.splitWith, isNull);
+    });
+
+    test('a member who left offline is taken off at the next try', () async {
+      await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
+      await signIn(a);
+      SyncService.debugFirestoreOverride = _NoUploads(fs);
+      await SyncService().syncSplits(a, members: const {});
+      expect(subs.get('gym')!.splitWith, isNotEmpty);
+      SyncService.debugFirestoreOverride = fs;
+      await SyncService().syncSplits(a, members: const {});
+      expect(subs.get('gym')!.splitWith, isNull);
+      expect((await cloud(a).doc('gym').get()).data()!['splitWith'], isNull);
+    });
+
+    test('choosing to share only splits holds after a decline', () async {
+      // The last share was declined while this device was offline.
+      await cloud(a).doc('gym').set(sub('gym', owner: a).toJson());
+      final chosen = sub(
+        'gym',
+        owner: a,
+        split: half(b, accepted: false),
+        splitMadeVisible: true,
+        updatedAt: DateTime(2026, 12, 9),
+      );
+      await subs.put('gym', chosen);
+      SyncService.debugFirestoreOverride = _NoUploads(fs);
+      await SyncService().pushSubscription(a, chosen, setsVisibility: true);
+      // Another change before it is uploaded.
+      await SyncService().pushSubscription(a, chosen);
+      SyncService.debugFirestoreOverride = fs;
+      await SyncService().drainPendingOps(a);
+      final doc = (await cloud(a).doc('gym').get()).data()!;
+      expect((doc['householdVisible'], doc['splitWith']), (false, null));
+      expect(subs.get('gym')!.householdVisible, isFalse);
     });
 
     test('an edit keeps that only the split made it visible', () async {

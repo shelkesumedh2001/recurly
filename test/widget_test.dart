@@ -26,6 +26,7 @@ import 'package:monthglass/services/preferences_service.dart';
 import 'package:monthglass/services/sync_service.dart';
 import 'package:monthglass/services/theme_service.dart';
 import 'package:monthglass/utils/constants.dart';
+import 'package:monthglass/utils/spend_history.dart';
 import 'package:monthglass/widgets/add_subscription_sheet.dart';
 
 /// Boots the real app shell (MonthglassApp → MainNavigation → HomeScreen)
@@ -613,6 +614,39 @@ void main() {
         final saved = DatabaseService().getSubscriptionById(sub.id)!;
         expect(saved.price, 12.99);
         expect(saved.firstBillDate, DateTime(2021, 1, 15));
+      });
+    });
+
+    testWidgets('a new price on the day a trial ends leaves its bill alone',
+        (WidgetTester tester) async {
+      await withClock(Clock.fixed(DateTime(2026, 7, 2, 10)), () async {
+        final today = DateTime(now.year, now.month, now.day);
+        final sub = Subscription(
+          id: 'edit-trial-day',
+          name: 'Trialled',
+          price: 0,
+          billingCycle: BillingCycle.monthly,
+          firstBillDate: today,
+          category: SubscriptionCategory.entertainment,
+          createdAt: DateTime(2026, 6),
+          isFreeTrial: true,
+          trialEndDate: today,
+          priceAfterTrial: 10,
+        );
+        await seedIntoFreshBox(tester, sub);
+        await mountEditSheet(tester, sub);
+        final field = find.widgetWithText(TextFormField, '10.0');
+        await tester.ensureVisible(field);
+        await tester.enterText(field, '15');
+        await saveAndAwaitWrite(
+          tester,
+          () =>
+              DatabaseService().getSubscriptionById(sub.id)!.priceAfterTrial ==
+              15,
+        );
+        final saved = DatabaseService().getSubscriptionById(sub.id)!;
+        expect(priceOn(saved, today).price, 10);
+        expect(priceOn(saved, DateTime(2026, 9)).price, 15);
       });
     });
 

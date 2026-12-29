@@ -165,18 +165,26 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   }
 
   /// Push to sync if enabled (fire-and-forget to avoid blocking UI offline)
-  void _syncPush(Subscription subscription) {
+  void _syncPush(Subscription subscription, {bool setsVisibility = false}) {
     final user = _ref.read(currentFirebaseUserProvider);
     if (user != null) {
-      SyncService().pushSubscription(user.uid, subscription);
+      SyncService().pushSubscription(
+        user.uid,
+        subscription,
+        setsVisibility: setsVisibility,
+      );
       return;
     }
     // Signed out: goes up when the account it belongs to signs in again,
     // even if another one does so first.
     final owner = AccountLedger().dataOwner;
     if (owner != null && subscription.ownerUid != null) {
-      SyncQueue()
-          .enqueuePush(owner, subscription.id, data: subscription.toJson());
+      SyncQueue().enqueuePush(
+        owner,
+        subscription.id,
+        data: subscription.toJson(),
+        setsVisibility: setsVisibility,
+      );
     }
   }
 
@@ -214,10 +222,15 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   /// Update an existing subscription
   Future<void> updateSubscription(Subscription subscription) async {
     try {
+      final before = _databaseService.getSubscriptionById(subscription.id);
       subscription.updatedAt = clock.now();
       await _databaseService.updateSubscription(subscription);
       await loadSubscriptions();
-      _syncPush(subscription);
+      _syncPush(
+        subscription,
+        setsVisibility: before != null &&
+            before.householdVisible != subscription.householdVisible,
+      );
 
       await _updateReminders(subscription);
     } catch (e) {
@@ -248,7 +261,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       updatedAt: clock.now(),
     );
     await _databaseService.updateSubscription(updated);
-    _syncPush(updated);
+    _syncPush(updated, setsVisibility: true);
     await loadSubscriptions();
   }
 
@@ -278,6 +291,8 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       if (uid != null) {
         await SyncService()
             .pushSubscription(uid, updated, setsVisibility: true);
+      } else {
+        _syncPush(updated, setsVisibility: true);
       }
     }
     await loadSubscriptions();

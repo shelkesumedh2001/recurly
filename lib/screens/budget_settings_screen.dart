@@ -282,8 +282,8 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
         content: Text(
           saved
               ? 'Budget updated'
-              : 'Not saved: exchange rates are needed to convert your other '
-                  'limits. Connect to the internet and try again.',
+              : 'Exchange rates are needed to convert your limits first. '
+                  'Connect to the internet and try again.',
         ),
       ),
     );
@@ -378,26 +378,31 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                _money(totalSpend),
-                style: theme.textTheme.headlineLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  'of ${_money(settings.overallMonthlyBudget!)}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+          // Large amounts shrink instead of running off the card.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  _money(totalSpend),
+                  style: theme.textTheme.headlineLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    'of ${_money(settings.overallMonthlyBudget!)}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
           BudgetProgressBar(
@@ -471,6 +476,11 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
     double? currentBudget,
     String currencySymbol,
   ) {
+    if (currentBudget != null && !ref.read(displayBudgetProvider).converted) {
+      // The amount would be shown in the wrong currency.
+      _showSaved(false);
+      return;
+    }
     final controller = TextEditingController(
       text: currentBudget == null ? '' : _editable(currentBudget),
     );
