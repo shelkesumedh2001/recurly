@@ -97,8 +97,12 @@ final sharingChoiceSyncProvider = Provider<void>((ref) {
       uid,
       profile.sharing,
       // Versions before 1.1.0 kept it on the device only. As it starts with
-      // "all", anything else was chosen.
-      chosenBefore: profile.householdId != null && !sharesAll() ? false : null,
+      // "all", anything else was chosen, if maybe by another account.
+      chosenBefore: profile.householdId != null &&
+              !AccountLedger().othersChoseSharing(uid) &&
+              !sharesAll()
+          ? false
+          : null,
     );
     if (syncService.currentUid != uid) return;
     final shareAll = sharesAll();

@@ -17,6 +17,7 @@ class AccountLedger {
   static const String _unverifiedKey = 'unverified';
   static String _syncedKey(String uid) => 'synced:$uid';
   static String _sharingKey(String uid) => 'sharing:$uid';
+  static const String _oldSettingKey = 'sharedSetting';
 
   Box<dynamic>? _debugBox;
 
@@ -100,16 +101,32 @@ class AccountLedger {
         ),
       });
 
+  /// Whether an account other than [uid] made such a choice here. The setting
+  /// on the device is theirs, then.
+  bool othersChoseSharing(String uid) =>
+      _box?.keys.any(
+        (key) =>
+            key is String &&
+            key.startsWith(_sharingKey('')) &&
+            key != _sharingKey(uid),
+      ) ??
+      false;
+
+  /// Note the [setting] of the device from before accounts had their own. It
+  /// was the one of all accounts used here, and stays that until they choose.
+  Future<void> noteSharedSetting({required bool setting}) async {
+    if (_box?.containsKey(_oldSettingKey) ?? true) return;
+    if (othersChoseSharing('')) return;
+    await _box?.put(_oldSettingKey, setting);
+  }
+
   /// Whether [uid] lets their household see all subs, as far as this device
-  /// knows. [setting] is the one on the device: if there is no choice but
-  /// another account's here, it is theirs.
+  /// knows. [setting] is the one on the device.
   bool sharesAll(String uid, {required bool setting}) {
     final choice = sharingChoice(uid);
     if (choice != null) return choice.withAll;
-    final isOthers = _box?.keys
-            .any((key) => key is String && key.startsWith(_sharingKey(''))) ??
-        false;
-    return setting || isOthers;
+    if (!othersChoseSharing(uid)) return setting;
+    return _box?.get(_oldSettingKey) as bool? ?? true;
   }
 
   /// Who the user's own name for the other member of the household is for. Null

@@ -323,6 +323,9 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   Future<void> settleOldSplits({bool upload = true}) async {
     final uid = _ref.read(currentFirebaseUserProvider)?.uid;
     final setting = _ref.read(preferencesProvider).householdShareAll;
+    if (uid != null) {
+      unawaited(AccountLedger().noteSharedSetting(setting: setting));
+    }
     if (uid == null
         ? setting
         : AccountLedger().sharesAll(uid, setting: setting)) {

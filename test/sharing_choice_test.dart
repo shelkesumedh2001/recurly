@@ -599,6 +599,32 @@ void main() {
         expect(phone.shareAll, isFalse);
       });
 
+      test('made before 1.1.0 was one for all accounts on the phone', () async {
+        for (final uid in [_me, _member]) {
+          await profile(uid).set({'householdId': 'h'});
+        }
+        await cloud(_member).doc('tv').set(
+              (sub('tv', split: true)..ownerUid = _member).toJson()
+                ..remove('sharedWithAll'),
+            );
+        await phone.open(fs, shareAll: false);
+        await at(5, () => phone.app.applyHouseholdVisibility(shareAll: true));
+        await phone.close();
+        await phone.open(fs, uid: _member);
+        expect(phone.shareAll, isFalse);
+        expect(phone.subs.get('tv')!.sharedWithAll, isFalse);
+        // Who of them had chosen it is unknown: only for this phone.
+        expect(await inProfile(_member), isNull);
+      });
+
+      test('is not noted as the setting of all accounts', () async {
+        final ledger = AccountLedger()
+          ..debugSetBox(await memoryBox<dynamic>('ledger'));
+        await ledger.setSharingChoice(_me, (withAll: false, at: time(5)));
+        await ledger.noteSharedSetting(setting: false);
+        expect(ledger.sharesAll(_member, setting: false), isTrue);
+      });
+
       test('keeps the others\' subs when made without a connection', () async {
         final profiles = StreamController<UserProfile?>();
         addTearDown(profiles.close);
