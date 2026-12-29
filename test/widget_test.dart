@@ -556,6 +556,38 @@ void main() {
       });
     });
 
+    testWidgets('Save shows the first error, however far up it is',
+        (WidgetTester tester) async {
+      await withClock(Clock.fixed(now), () async {
+        await openSheet(tester);
+        tester.view.physicalSize = const Size(800, 700);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Price'),
+          '7.50',
+        );
+        // Twice, as the page grows once the price is in.
+        for (var i = 0; i < 2; i++) {
+          await tester.drag(
+            find.byType(AddSubscriptionSheet),
+            const Offset(0, -2000),
+          );
+          await tester.pumpAndSettle();
+        }
+        final name = find.widgetWithText(TextFormField, 'Service Name');
+        expect(tester.getRect(name).bottom, lessThan(0));
+
+        await tester.tap(find.text('Save'));
+        await tester.pumpAndSettle();
+        // The date is missing, too, but that is further down.
+        expect(tester.getRect(name).top, greaterThan(0));
+        expect(
+          tester.getRect(find.text('Please enter a service name')).bottom,
+          lessThan(700),
+        );
+      });
+    });
+
     testWidgets('the keyboard stays closed after picking a date',
         (WidgetTester tester) async {
       await withClock(Clock.fixed(now), () async {

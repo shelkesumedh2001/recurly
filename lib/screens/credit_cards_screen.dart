@@ -7,6 +7,7 @@ import '../providers/credit_card_providers.dart';
 import '../providers/currency_providers.dart';
 import '../providers/today_provider.dart';
 import '../utils/adaptive.dart';
+import '../utils/form_check.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/common/app_empty_state.dart';
 import '../widgets/notification_primer.dart';
@@ -207,7 +208,7 @@ class _CardFormSheetState extends ConsumerState<_CardFormSheet> {
   }
 
   Future<void> _save() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!checkForm(_formKey)) return;
     final notifier = ref.read(creditCardsProvider.notifier);
     final name = _nameController.text.trim();
 

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/auth_service.dart';
 import '../utils/adaptive.dart';
 import '../utils/email_validator.dart';
+import '../utils/form_check.dart';
 import '../utils/unsaved_input.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
@@ -356,7 +357,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
   }
 
   Future<void> _handleEmailAuth() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!checkForm(_formKey)) return;
     setState(() => _isLoading = true);
     try {
       if (_isSignUp) {

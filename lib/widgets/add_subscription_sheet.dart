@@ -24,6 +24,7 @@ import '../theme/app_tokens.dart';
 import '../utils/billing_cycle.dart';
 import '../utils/card_dates.dart';
 import '../utils/constants.dart';
+import '../utils/form_check.dart';
 import '../utils/money.dart';
 import '../utils/payment_methods.dart';
 import 'app_toast.dart';
@@ -866,9 +867,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
   /// Save subscription (create or update)
   Future<void> _saveSubscription() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+    if (!checkForm(_formKey)) return;
 
     // Only once the form is known good — a buzz on a rejected tap reads as
     // confirmation of something that didn't happen. Not awaited: the save
