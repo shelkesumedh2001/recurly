@@ -250,6 +250,22 @@ void main() {
     expect(find.byType(BudgetSettingsScreen), findsNothing);
   });
 
+  testWidgets('beside the side rail a page makes room for the keyboard once',
+      (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 600);
+    tester.view.padding = const FakeViewPadding(left: 40);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    addTearDown(tester.view.reset);
+    await setOnboardingComplete(tester, true);
+    await tester.pumpWidget(bootApp());
+    await tester.pump();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    final page = MediaQuery.of(tester.element(find.byType(HomeScreen)));
+    expect(page.viewInsets.bottom, 0);
+    expect(page.padding.left, 0);
+  });
+
   testWidgets('the question about reminders waits for the page on top',
       (WidgetTester tester) async {
     await setOnboardingComplete(tester, true);

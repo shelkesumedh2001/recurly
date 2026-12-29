@@ -135,10 +135,14 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
             VerticalDivider(width: 1, thickness: 1, color: divider),
             // The rail already keeps clear of a camera on the left.
             Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeLeft: true,
-                child: body,
+              child: Builder(
+                // The context inside the Scaffold: it has made room for the
+                // keyboard, which the pages would do again otherwise.
+                builder: (context) => MediaQuery.removePadding(
+                  context: context,
+                  removeLeft: true,
+                  child: body,
+                ),
               ),
             ),
           ],
