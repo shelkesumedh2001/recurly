@@ -1063,7 +1063,7 @@ void main() {
       });
     });
 
-    testWidgets('a new price on the day a trial ends leaves its bill alone',
+    testWidgets('a new price on the day a trial ends counts for its bill',
         (WidgetTester tester) async {
       await withClock(Clock.fixed(DateTime(2026, 7, 2, 10)), () async {
         final today = DateTime(now.year, now.month, now.day);
@@ -1091,7 +1091,8 @@ void main() {
               15,
         );
         final saved = DatabaseService().getSubscriptionById(sub.id)!;
-        expect(priceOn(saved, today).price, 10);
+        expect(priceOn(saved, DateTime(2026, 7)).price, 10);
+        expect(priceOn(saved, today).price, 15);
         expect(priceOn(saved, DateTime(2026, 9)).price, 15);
         expect(priceSinceLastChange(saved), 15);
         // Also after the trial is extended.

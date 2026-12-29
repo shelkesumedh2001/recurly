@@ -198,6 +198,24 @@ void main() {
       expect(_totals(h).sublist(6), [5, 5, 6, 6, 7, 7]);
     });
 
+    test('a new price counts for the bill of the day it was entered on', () {
+      final h = computeSpendHistory(
+        subscriptions: [
+          _sub(
+            price: 12,
+            firstBill: DateTime(2026, 5, 20),
+            priceHistory: [
+              {'price': 10.0, 'currency': 'GBP', 'date': '2026-10-20T15:50:00.000'},
+              {'price': 11.0, 'currency': 'GBP', 'date': '2026-10-20T15:55:00.000'},
+            ],
+          ),
+        ],
+        now: _now,
+        convert: _identity,
+      );
+      expect(_totals(h).sublist(10), [10, 12]);
+    });
+
     test('splits by category and filters by one', () {
       final h = computeSpendHistory(
         subscriptions: [

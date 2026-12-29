@@ -36,14 +36,17 @@ class MonthSpend {
 /// its price history.
 ///
 /// `priceHistory` is chronological; each entry records the price that was in
-/// force *before* the change on `date`. So the first entry dated after
-/// [date] holds the price at [date]; if none, the current price applies.
+/// force *before* the change on `date`. So the first entry from a later day
+/// than [date] holds the price at [date]; if none, the current price applies.
+///
+/// A new price counts for the whole day it was entered on: people notice it
+/// on the bill of that day.
 ({double price, String currency}) priceOn(Subscription sub, DateTime date) {
   for (final entry in sub.priceHistory ?? const <Map<String, dynamic>>[]) {
     final changedAt = DateTime.tryParse(entry['date'] as String? ?? '');
     final oldPrice = entry['price'];
     if (changedAt == null || oldPrice is! num) continue;
-    if (date.isBefore(changedAt)) {
+    if (date.isBefore(DateTime(changedAt.year, changedAt.month, changedAt.day))) {
       return (
         price: oldPrice.toDouble(),
         currency: entry['currency'] as String? ?? sub.currency,
