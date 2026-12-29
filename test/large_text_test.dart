@@ -15,14 +15,23 @@ import 'package:monthglass/models/theme_preferences.dart';
 import 'package:monthglass/providers/analytics_providers.dart';
 import 'package:monthglass/providers/app_icon_providers.dart';
 import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/credit_card_providers.dart';
 import 'package:monthglass/screens/auth_screen.dart';
+import 'package:monthglass/screens/credit_cards_screen.dart';
 import 'package:monthglass/screens/onboarding_screen.dart';
 import 'package:monthglass/services/app_icon_service.dart';
+import 'package:monthglass/services/credit_card_service.dart';
 import 'package:monthglass/services/theme_service.dart';
 import 'package:monthglass/widgets/analytics/monthly_comparison_chip.dart';
 import 'package:monthglass/widgets/analytics/subscription_count_chart.dart';
 import 'package:monthglass/widgets/app_icon_picker.dart';
 import 'package:monthglass/widgets/subscription_card.dart';
+
+class _NoCards extends CreditCardNotifier {
+  _NoCards(super.service, super.ref) {
+    state = const [];
+  }
+}
 
 /// The largest text Android offers, on a small phone. What doesn't fit there
 /// must move or wrap, not get lost.
@@ -187,6 +196,19 @@ void main() {
     for (var i = 1; i < months.length; i++) {
       expect(months[i].left - months[i - 1].right, greaterThan(4));
     }
+  });
+
+  testWidgets('one button adds the first card', (tester) async {
+    await pump(
+      tester,
+      const CreditCardsScreen(),
+      overrides: [
+        creditCardsProvider.overrideWith(
+          (ref) => _NoCards(CreditCardService(), ref),
+        ),
+      ],
+    );
+    expect(find.text('Add card'), findsOneWidget);
   });
 
   testWidgets('a sheet is as tall as its content', (tester) async {

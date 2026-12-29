@@ -23,11 +23,14 @@ class CreditCardsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Credit cards')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showCardSheet(context, ref),
-        icon: const Icon(Icons.add_card),
-        label: const Text('Add card'),
-      ),
+      // Without cards the page has its own button for this.
+      floatingActionButton: cards.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _showCardSheet(context, ref),
+              icon: const Icon(Icons.add_card),
+              label: const Text('Add card'),
+            ),
       body: ReadableWidth(
         child: cards.isEmpty
             ? AppEmptyState(
