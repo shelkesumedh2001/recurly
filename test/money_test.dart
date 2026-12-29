@@ -29,4 +29,12 @@ void main() {
       expect(roundMoney(30.00000001) > budget, isFalse);
     });
   });
+
+  test('an amount in a text field has no stray zeros and loses no digits', () {
+    expect(editableAmount(3), '3');
+    expect(editableAmount(1500), '1500');
+    expect(editableAmount(7.5), '7.50');
+    expect(editableAmount(14.99), '14.99');
+    expect(editableAmount(7.745), '7.745');
+  });
 }

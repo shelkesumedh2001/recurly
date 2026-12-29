@@ -736,6 +736,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final added = await showModalBottomSheet<Subscription>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => const AddSubscriptionSheet(),
     );

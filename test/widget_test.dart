@@ -674,7 +674,7 @@ void main() {
         );
         await seedIntoFreshBox(tester, sub);
         await mountEditSheet(tester, sub);
-        final field = find.widgetWithText(TextFormField, '10.0');
+        final field = find.widgetWithText(TextFormField, '10');
         await tester.ensureVisible(field);
         await tester.enterText(field, '15');
         await saveAndAwaitWrite(

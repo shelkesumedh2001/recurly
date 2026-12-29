@@ -24,6 +24,7 @@ import '../theme/app_tokens.dart';
 import '../utils/billing_cycle.dart';
 import '../utils/card_dates.dart';
 import '../utils/constants.dart';
+import '../utils/money.dart';
 import '../utils/payment_methods.dart';
 import 'app_toast.dart';
 import 'category/category_icon.dart';
@@ -126,7 +127,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
     if (_isEditMode) {
       final sub = widget.subscription!;
       _nameController.text = sub.name;
-      _priceController.text = sub.price.toString();
+      _priceController.text = editableAmount(sub.price);
       _selectedBillingCycle = sub.billingCycle;
       _selectedCategory = ref.read(categoryOfProvider)(sub);
       _initialCategory = _selectedCategory;
@@ -153,7 +154,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
       _trialEndDate = sub.trialEndDate;
       _showTrialLengthInDays();
       if (sub.priceAfterTrial != null) {
-        _priceAfterTrialController.text = sub.priceAfterTrial.toString();
+        _priceAfterTrialController.text = editableAmount(sub.priceAfterTrial!);
       }
       if (sub.customDays != null) {
         _customDaysController.text = sub.customDays.toString();

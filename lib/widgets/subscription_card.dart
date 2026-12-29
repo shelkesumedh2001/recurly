@@ -404,6 +404,7 @@ class SubscriptionCard extends ConsumerWidget {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => AddSubscriptionSheet(subscription: subscription),
     );
