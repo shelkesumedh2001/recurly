@@ -72,6 +72,21 @@ Color readableOn(Color background, {Color preferred = Colors.white}) {
       : dark;
 }
 
+/// [color] in the nearest shade that reads well on [background].
+Color readableShade(Color color, Color background) {
+  final step = contrastRatio(Colors.black, background) >=
+          contrastRatio(Colors.white, background)
+      ? -0.02
+      : 0.02;
+  var shade = HSLColor.fromColor(color);
+  while (contrastRatio(shade.toColor(), background) < 4.5) {
+    final lightness = shade.lightness + step;
+    if (lightness < 0 || lightness > 1) break;
+    shade = shade.withLightness(lightness);
+  }
+  return shade.toColor();
+}
+
 /// Semantic, preset-aware design tokens.
 ///
 /// This is the single source of truth for colors that carry meaning

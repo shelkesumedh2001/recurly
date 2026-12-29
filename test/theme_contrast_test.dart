@@ -42,6 +42,28 @@ void main() {
     }
   });
 
+  test('Undo on a message is readable in every theme', () {
+    for (final hex in [null, '#F4A089', '#FFFFFF', '#000000', '#FFEB3B']) {
+      for (final p in ThemePresets.all) {
+        final prefs = ThemePreferences(
+          themePresetId: p.id,
+          customAccentColorHex: hex,
+        );
+        final scheme = (p.brightness == Brightness.light
+                ? ThemeService().generateLightTheme(prefs)
+                : ThemeService().generateDarkTheme(prefs))
+            .colorScheme;
+        for (final color in [scheme.onInverseSurface, scheme.inversePrimary]) {
+          expect(
+            contrastRatio(color, scheme.inverseSurface),
+            greaterThanOrEqualTo(4.5),
+            reason: '${p.id} with $hex',
+          );
+        }
+      }
+    }
+  });
+
   test('the add button is readable with any accent colour', () {
     for (final hex in ['#F4A089', '#FFFFFF', '#000000', '#123456', '#FFEB3B']) {
       final prefs = ThemePreferences(customAccentColorHex: hex);

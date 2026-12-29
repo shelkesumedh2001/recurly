@@ -355,7 +355,8 @@ class ThemeService {
       scrim: Colors.black,
       inverseSurface: preset.textColor,
       onInverseSurface: preset.backgroundColor,
-      inversePrimary: accentColor,
+      // "Undo" on a message.
+      inversePrimary: readableShade(accentColor, preset.textColor),
     );
   }
 
