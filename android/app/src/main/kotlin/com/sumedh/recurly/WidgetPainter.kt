@@ -157,7 +157,8 @@ class WidgetPainter(
         // space for the header only, or the first bill beside it.
         val header = 38f
         val top = min(pad - 2f, (h - header) / 2)
-        val beside = h < LOW && w >= 240f
+        val below = h - header - pad * 2 >= 36f
+        val beside = !below && w >= 240f
         val right = if (beside) w * 0.52f else w - pad
         drawGlass(pad, top, header, day.level)
         val x = pad + header * 0.8f + 10f
@@ -165,7 +166,7 @@ class WidgetPainter(
         label("left this month", x, top + 34f, 11.5f, palette.subtext, maxWidth = right - x, shrink = true)
         if (beside) {
             billList(right + 12f, 2f, w - pad, h - 2f)
-        } else if (h - header - pad * 2 >= 36f) {
+        } else if (below) {
             billList(pad, pad + header + 6f, w - pad, h - pad + 4f)
         }
     }
