@@ -94,4 +94,24 @@ void main() {
     expect(activity, contains('android.intent.category.INFO'));
     expect(activity, isNot(contains('android.intent.category.LAUNCHER')));
   });
+
+  test('the app gets its own theme from every launcher icon', () {
+    // Flutter looks for it in the entry the app was opened with, and would
+    // stay with the launch theme.
+    final manifest =
+        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    final icons = RegExp('<activity-alias .*?</activity-alias>', dotAll: true)
+        .allMatches(manifest.replaceAll(RegExp(r'\s+'), ' '))
+        .map((match) => match.group(0)!);
+    expect(icons, hasLength(2));
+    expect(
+      icons,
+      everyElement(
+        contains(
+          'android:name="io.flutter.embedding.android.NormalTheme" '
+          'android:resource="@style/NormalTheme"',
+        ),
+      ),
+    );
+  });
 }
