@@ -249,7 +249,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                     icon: const Icon(Icons.edit_outlined, size: 18),
                     tooltip: 'Rename',
                     visualDensity: VisualDensity.compact,
-                    onPressed: () => _renamePartner(context),
+                    onPressed: () => _renamePartner(context, memberId),
                   ),
                 if (memberId == household.createdBy)
                   Container(
@@ -492,8 +492,9 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
   }
 
   /// Set this user's local label for the other member ("Wife", "Alex", …).
-  Future<void> _renamePartner(BuildContext context) async {
-    final current = ref.read(partnerLabelProvider);
+  Future<void> _renamePartner(BuildContext context, String memberId) async {
+    // Not the label itself: that may be for someone who has left.
+    final current = ref.read(memberNameProvider)(memberId);
     final controller = TextEditingController(text: current);
     final label = await showDialog<String>(
       context: context,
@@ -525,13 +526,9 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
       ),
     );
 
-    if (label == null) return;
-    final me = ref.read(currentFirebaseUserProvider)?.uid;
-    final other = ref.read(householdMembersProvider).where((m) => m != me);
-    if (other.length == 1) {
-      await AccountLedger().setNamedMember(other.single);
-      ref.invalidate(memberNameProvider);
-    }
+    if (label == null || label.trim() == current) return;
+    await AccountLedger().setNamedMember(memberId);
+    ref.invalidate(memberNameProvider);
     await ref.read(preferencesProvider.notifier).setPartnerLabel(label);
   }
 
