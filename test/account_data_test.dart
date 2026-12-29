@@ -20,6 +20,7 @@ import 'package:monthglass/services/backup_service.dart';
 import 'package:monthglass/services/credit_card_service.dart';
 import 'package:monthglass/services/database_service.dart';
 import 'package:monthglass/services/household_service.dart';
+import 'package:monthglass/services/preferences_service.dart';
 import 'package:monthglass/services/split_service.dart';
 import 'package:monthglass/services/sync_queue.dart';
 import 'package:monthglass/services/sync_service.dart';
@@ -102,6 +103,7 @@ void main() {
     dir = await Directory.systemTemp.createTemp('account_data');
     Hive.init(dir.path);
     DatabaseService.registerAdapters();
+    await PreferencesService().initialize();
     subs = await memoryBox<Subscription>('subs');
     queue = await memoryBox<dynamic>('queue');
     ledgerBox = await memoryBox<dynamic>('ledger');

@@ -821,6 +821,18 @@ void main() {
       expect(await isVisible(), isFalse);
     });
 
+    test('also when it arrives later', () async {
+      await phone.open(fs, shareAll: false);
+      final old = sub('gym', split: true).toJson()
+        ..remove('sharedWithAll')
+        ..remove('sharingChosenAt');
+      await cloud().doc('gym').set(old);
+      await settle();
+      await settle();
+      expect(phone.gym.sharedWithAll, isFalse);
+      expect((await gymDoc())['sharedWithAll'], isFalse);
+    });
+
     test('leaves it visible otherwise', () async {
       await endSplit(shareAll: true);
       expect(await isVisible(), isTrue);

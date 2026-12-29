@@ -76,6 +76,8 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   Timer? _reminderRebuild;
 
   void _onRemoteTick() {
+    // A split may come from a device that still has an older version.
+    unawaited(settleOldSplits());
     loadSubscriptions();
     rebuildReminders();
   }
