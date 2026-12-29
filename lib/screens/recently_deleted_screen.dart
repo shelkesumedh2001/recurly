@@ -11,6 +11,7 @@ import '../utils/adaptive.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/category/category_icon.dart';
 import '../widgets/common/app_empty_state.dart';
+import '../widgets/restore_sheet.dart';
 
 class RecentlyDeletedScreen extends ConsumerStatefulWidget {
   const RecentlyDeletedScreen({super.key});
@@ -148,10 +149,14 @@ class _DeletedCard extends ConsumerWidget {
   final DatabaseService databaseService;
   final void Function(String) onItemRemoved;
 
+  String get _deletesIn {
+    final days = databaseService.getDaysUntilPermanentDeletion(subscription);
+    return 'Deletes in $days ${days == 1 ? 'day' : 'days'}';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final daysRemaining = databaseService.getDaysUntilPermanentDeletion(subscription);
 
     // Capture provider and data before widget can be disposed
     final subscriptionNotifier = ref.read(subscriptionProvider.notifier);
@@ -251,7 +256,7 @@ class _DeletedCard extends ConsumerWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Deletes in $daysRemaining ${daysRemaining == 1 ? 'day' : 'days'}',
+                          _deletesIn,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.error,
                             fontWeight: FontWeight.w500,
@@ -278,106 +283,28 @@ class _DeletedCard extends ConsumerWidget {
     );
   }
 
-  /// Tap-to-open actions sheet — alternative to swipe gestures.
   void _showActionsSheet(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    // Capture all ref-derived values UP FRONT — by the time the user
-    // taps Restore/Delete, the sheet's button onPressed runs, then
-    // loadSubscriptions rebuilds the parent list, and this _DeletedCard
-    // ConsumerWidget is removed from the tree. `ref.read(...)` after
-    // that point throws "Cannot use ref after the widget was disposed".
+    // Read before the sheet opens: once restored or deleted, this card is
+    // gone, and its ref with it.
     final notifier = ref.read(subscriptionProvider.notifier);
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return Container(
-          margin: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    subscription.name,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Auto-deletes in ${databaseService.getDaysUntilPermanentDeletion(subscription)} days',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () async {
-                            Navigator.pop(sheetContext);
-                            onItemRemoved(subscription.id);
-                            // Notifier reschedules notifications + re-pushes.
-                            await notifier.restoreFromRecentlyDeleted(subscription.id);
-                            showAppToast('${subscription.name} restored');
-                          },
-                          icon: const Icon(Icons.restore, size: 18),
-                          label: const Text('Restore'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final confirmed = await _showDeleteDialog(sheetContext);
-                            if (!confirmed) return;
-                            if (sheetContext.mounted) Navigator.pop(sheetContext);
-                            onItemRemoved(subscription.id);
-                            await notifier.deleteSubscription(subscription.id);
-                            showAppToast('${subscription.name} deleted permanently');
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: theme.colorScheme.error,
-                            side: BorderSide(color: theme.colorScheme.error.withValues(alpha: 0.5)),
-                          ),
-                          icon: const Icon(Icons.delete_forever, size: 18),
-                          label: const Text('Delete Forever'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: TextButton(
-                      onPressed: () => Navigator.pop(sheetContext),
-                      child: const Text('Cancel'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
+    showRestoreSheet(
+      context,
+      name: subscription.name,
+      caption: _deletesIn,
+      restoreIcon: Icons.restore,
+      restoreLabel: 'Restore',
+      onRestore: () async {
+        onItemRemoved(subscription.id);
+        // Also schedules its reminders and uploads it again.
+        await notifier.restoreFromRecentlyDeleted(subscription.id);
+        showAppToast('${subscription.name} restored');
+      },
+      confirmDelete: _showDeleteDialog,
+      onDelete: () async {
+        onItemRemoved(subscription.id);
+        await notifier.deleteSubscription(subscription.id);
+        showAppToast('${subscription.name} deleted permanently');
       },
     );
   }
