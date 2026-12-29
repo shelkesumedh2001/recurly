@@ -118,8 +118,10 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
                       if (index < 0 || index >= countData.length) {
                         return const SizedBox.shrink();
                       }
-                      // Show every 2nd label to avoid crowding
-                      if (index % 2 != 0) return const SizedBox.shrink();
+                      // Not every label, to avoid crowding
+                      if (index % (textScaleOf(context) > 1.5 ? 3 : 2) != 0) {
+                        return const SizedBox.shrink();
+                      }
                       final data = countData[index];
                       return SideTitleWidget(
                         meta: meta,

@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
 import 'package:monthglass/models/theme_preferences.dart';
@@ -19,6 +20,7 @@ import 'package:monthglass/screens/onboarding_screen.dart';
 import 'package:monthglass/services/app_icon_service.dart';
 import 'package:monthglass/services/theme_service.dart';
 import 'package:monthglass/widgets/analytics/monthly_comparison_chip.dart';
+import 'package:monthglass/widgets/analytics/subscription_count_chart.dart';
 import 'package:monthglass/widgets/app_icon_picker.dart';
 import 'package:monthglass/widgets/subscription_card.dart';
 
@@ -157,6 +159,34 @@ void main() {
     expect(find.textContaining('vs last month'), findsOneWidget);
     // It would report an overflow otherwise.
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the months under the growth chart keep apart', (tester) async {
+    await pump(
+      tester,
+      const Scaffold(
+        // As wide as in its card on Analytics.
+        body: Padding(
+          padding: EdgeInsets.all(40),
+          child: SubscriptionCountChart(),
+        ),
+      ),
+      overrides: [
+        subscriptionCountOverTimeProvider.overrideWithValue([
+          for (var month = 1; month <= 12; month++)
+            SubscriptionCountData(month, 2026, month),
+        ]),
+      ],
+    );
+    await tester.pumpAndSettle();
+    final months = [
+      for (var month = 1; month <= 12; month++)
+        find.text(DateFormat('MMM').format(DateTime(0, month))),
+    ].where((name) => name.evaluate().isNotEmpty).map(tester.getRect).toList();
+    expect(months.length, greaterThan(3));
+    for (var i = 1; i < months.length; i++) {
+      expect(months[i].left - months[i - 1].right, greaterThan(4));
+    }
   });
 
   testWidgets('a sheet is as tall as its content', (tester) async {

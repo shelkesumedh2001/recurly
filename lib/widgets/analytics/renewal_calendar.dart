@@ -25,7 +25,6 @@ class RenewalCalendar extends ConsumerStatefulWidget {
 }
 
 class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
-  CalendarFormat _calendarFormat = CalendarFormat.month;
   DateTime _focusedDay = clock.now();
   DateTime? _selectedDay;
 
@@ -90,17 +89,14 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
                 // bypassing the injectable clock — pin it or goldens rot.
                 currentDay: now,
                 focusedDay: _focusedDay,
-                calendarFormat: _calendarFormat,
+                // Swiping up and down is for the page: here it would shrink
+                // the month to a week.
+                availableGestures: AvailableGestures.horizontalSwipe,
                 selectedDayPredicate: (day) => isSameDay(_selectedDay, day),
                 onDaySelected: (selectedDay, focusedDay) {
                   setState(() {
                     _selectedDay = selectedDay;
                     _focusedDay = focusedDay;
-                  });
-                },
-                onFormatChanged: (format) {
-                  setState(() {
-                    _calendarFormat = format;
                   });
                 },
                 onPageChanged: (focusedDay) {
@@ -443,56 +439,59 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
     final theme = Theme.of(context);
     final heatmapColors = AppTokens.of(context).heatmapColors;
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          'Less',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+    final label = theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+    );
+
+    return Center(
+      child: Wrap(
+        spacing: 16,
+        runSpacing: 4,
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Less', style: label),
+              const SizedBox(width: 8),
+              for (final (index, color) in heatmapColors.take(5).indexed)
+                Container(
+                  width: 16,
+                  height: 16,
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(4),
+                    border: index == 0
+                        ? Border.all(
+                            color: theme.colorScheme.outline
+                                .withValues(alpha: 0.2),
+                          )
+                        : null,
+                  ),
+                ),
+              const SizedBox(width: 8),
+              Text('More', style: label),
+            ],
           ),
-        ),
-        const SizedBox(width: 8),
-        ...List.generate(5, (index) {
-          return Container(
-            width: 16,
-            height: 16,
-            margin: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(
-              color: heatmapColors[index],
-              borderRadius: BorderRadius.circular(4),
-              border: index == 0
-                  ? Border.all(
-                      color: theme.colorScheme.outline.withValues(alpha: 0.2),
-                    )
-                  : null,
-            ),
-          );
-        }),
-        const SizedBox(width: 8),
-        Text(
-          'More',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.tertiary,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text('Card due', style: label),
+            ],
           ),
-        ),
-        const SizedBox(width: 16),
-        Container(
-          width: 5,
-          height: 5,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.tertiary,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          'Card due',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
