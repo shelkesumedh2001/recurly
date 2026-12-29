@@ -83,16 +83,29 @@ class WidgetPainter(
         val pad = min(16f, min(w, h) * 0.12f)
         if (w > h * 1.45f) {
             // Wide or one row high: glass on the left, words beside it.
+            val side = min(16f, h * 0.3f)
             val glass = min(min(h - pad * 2, 110f), w * 0.36f)
-            drawGlass(pad, (h - glass) / 2, glass, day.level)
-            val x = pad + glass * 0.8f + 12f
-            leftText(x, h / 2 + 2f, w - x - pad, min(30f, h * 0.3f))
+            drawGlass(side - glass * 0.05f, (h - glass) / 2, glass, day.level)
+            val x = side + glass * 0.75f + 12f
+            if (h < LOW) leftText(x, h / 2 - 1f, w - x - side, 18f, 11f, 14.5f)
+            else leftText(x, h / 2 + 2f, w - x - side, min(30f, h * 0.3f))
             return
         }
-        val big = min(28f, w * 0.17f)
         val small = 12.5f
-        val glass = h - pad * 2 - big - small - 14f
-        drawGlass(pad - glass * 0.05f, pad, glass, day.level)
+        // Next to the month's name.
+        val cornerGlass = (w - pad * 2 - 36f) / GLASS_WIDTH
+        val tall = h - pad * 2 - min(28f, w * 0.17f) - small - 14f > cornerGlass * 1.25f
+        val big = min(if (tall) 40f else 28f, w * 0.17f)
+        val room = h - pad * 2 - big - small - 14f
+        if (tall) {
+            // Below the month's name, as large as the width allows.
+            val top = pad + 22f
+            val glass = min(room - 22f, (w - pad * 2) / GLASS_WIDTH)
+            drawGlass(w / 2 - glass * 0.4f, top + (room - 22f - glass) / 2, glass, day.level)
+        } else {
+            val glass = min(room, cornerGlass)
+            drawGlass(pad - glass * 0.05f, pad, glass, day.level)
+        }
         label(
             SimpleDateFormat("MMM", Locale.ENGLISH).format(today.time),
             w - pad, pad + 12f, 13f, palette.subtext, medium, Paint.Align.RIGHT,
@@ -101,12 +114,19 @@ class WidgetPainter(
     }
 
     /** "$73.49 / left of $100.47", with the big line's baseline at [y]. */
-    private fun leftText(x: Float, y: Float, maxWidth: Float, size: Float) {
+    private fun leftText(
+        x: Float,
+        y: Float,
+        maxWidth: Float,
+        size: Float,
+        small: Float = 12.5f,
+        lineHeight: Float = 17f,
+    ) {
         val day = day!!
         label(day.left, x, y, size, palette.text, bold, maxWidth = maxWidth, shrink = true)
         label(
             if (day.hasBills) "left of ${day.total}" else "due this month",
-            x, y + 17f, 12.5f, palette.subtext, maxWidth = maxWidth, shrink = true,
+            x, y + lineHeight, small, palette.subtext, maxWidth = maxWidth, shrink = true,
         )
     }
 
@@ -114,28 +134,38 @@ class WidgetPainter(
         val day = day!!
         val pad = 16f
         if (w >= 290f && h >= 100f) {
-            val column = 104f
-            val glass = min(h - pad * 2 - 52f, 78f)
+            val month = "left this month"
+            val paid = "${day.paid} paid"
+            val glass = min(h - pad * 2 - 60f, 78f)
             if (glass >= 34f) {
-                drawGlass(pad, pad, glass, day.level)
+                drawGlass(pad - glass * 0.06f, pad, glass, day.level)
             }
+            // Only as wide as its words: the names of the bills need the rest.
+            val words = max(measure(day.left, 22f, bold), measure(paid, 11.5f, regular))
+            val column = min(max(words, measure(month, 11.5f, regular)), 104f)
             val bottom = h - pad
             label(day.left, pad, bottom - 34f, 22f, palette.text, bold, maxWidth = column, shrink = true)
-            label("left this month", pad, bottom - 17f, 11.5f, palette.subtext, maxWidth = column, shrink = true)
-            label("${day.paid} paid", pad, bottom - 1f, 11.5f, palette.subtext, maxWidth = column, shrink = true)
+            label(month, pad, bottom - 17f, 11.5f, palette.subtext, maxWidth = column, shrink = true)
+            label(paid, pad, bottom - 1f, 11.5f, palette.subtext, maxWidth = column, shrink = true)
             val divider = pad + column + 10f
             fill.color = faint
             canvas.drawRect(divider, pad, divider + 1f, h - pad, fill)
             billList(divider + 15f, pad - 4f, w - pad, h - pad + 4f)
             return
         }
-        // Narrow: the glass becomes a header above the list.
+        // Narrow: the glass becomes a header above the list. One low row has
+        // space for the header only, or the first bill beside it.
         val header = 38f
-        drawGlass(pad, pad - 2f, header, day.level)
+        val top = min(pad - 2f, (h - header) / 2)
+        val beside = h < LOW && w >= 240f
+        val right = if (beside) w * 0.52f else w - pad
+        drawGlass(pad, top, header, day.level)
         val x = pad + header * 0.8f + 10f
-        label(day.left, x, pad + 16f, 19f, palette.text, bold, maxWidth = w - x - pad, shrink = true)
-        label("left this month", x, pad + 32f, 11.5f, palette.subtext, maxWidth = w - x - pad, shrink = true)
-        if (h - header - pad * 2 >= 36f) {
+        label(day.left, x, top + 18f, 19f, palette.text, bold, maxWidth = right - x, shrink = true)
+        label("left this month", x, top + 34f, 11.5f, palette.subtext, maxWidth = right - x, shrink = true)
+        if (beside) {
+            billList(right + 12f, 2f, w - pad, h - 2f)
+        } else if (h - header - pad * 2 >= 36f) {
             billList(pad, pad + header + 6f, w - pad, h - pad + 4f)
         }
     }
@@ -245,21 +275,24 @@ class WidgetPainter(
     }
 
     private fun message(w: Float, h: Float, message: String) {
-        val glass = min(h * 0.4f, 60f)
+        val low = h < 90f
+        val glass = if (low) 0f else min(h * 0.4f, 60f)
+        val size = if (low) 11f else 13f
+        val lineHeight = if (low) 13.5f else 17f
         val words = message.split(" ")
         val lines = mutableListOf("")
         for (word in words) {
             val joined = "${lines.last()} $word".trim()
-            if (measure(joined, 13f, regular) <= w - 28f) lines[lines.lastIndex] = joined
+            if (measure(joined, size, regular) <= w - 28f) lines[lines.lastIndex] = joined
             else lines += word
         }
-        val block = glass + 10f + lines.size * 17f
-        var y = (h - block) / 2
-        drawGlass((w - glass * 0.8f) / 2, y, glass, 0.6f)
-        y += glass + 22f
+        val above = if (low) 0f else glass + 10f
+        var y = (h - above - lines.size * lineHeight) / 2
+        if (!low) drawGlass((w - glass * 0.8f) / 2, y, glass, 0.6f)
+        y += above + lineHeight * 0.75f
         for (line in lines) {
-            label(line, w / 2, y, 13f, palette.subtext, align = Paint.Align.CENTER)
-            y += 17f
+            label(line, w / 2, y, size, palette.subtext, align = Paint.Align.CENTER)
+            y += lineHeight
         }
     }
 
@@ -400,6 +433,12 @@ class WidgetPainter(
         val regular: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         val medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val bold: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
+
+        /** Below this height there is room for a single row only. */
+        const val LOW = 70f
+
+        /** How wide the glass is, compared to its height. */
+        const val GLASS_WIDTH = 0.68f
 
         fun blend(top: Int, bottom: Int, amount: Float): Int {
             fun mix(a: Int, b: Int) = (a * amount + b * (1 - amount)).roundToInt()

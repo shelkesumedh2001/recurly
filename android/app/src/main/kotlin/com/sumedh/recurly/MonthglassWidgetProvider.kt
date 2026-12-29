@@ -76,15 +76,15 @@ abstract class MonthglassWidgetProvider(private val kind: WidgetKind) : HomeWidg
     /**
      * The sizes to draw for, of which Android shows the largest that fits.
      *
-     * The launcher of OnePlus, OPPO and realme trims widgets of two rows or
-     * more to line up with the app icons beside them, but reports the full
-     * size: there a lower version is needed too.
+     * The launcher of OnePlus, OPPO and realme trims widgets to line up with
+     * the app icons beside them, those of one row once they were resized, but
+     * reports the full size: there a lower version is needed too.
      */
     private fun drawnSizes(reported: List<SizeF>): List<SizeF> {
         if (Build.MANUFACTURER.lowercase() !in TRIMMING_MAKERS) return reported
         return reported.flatMap {
-            if (it.height < TWO_ROWS) listOf(it)
-            else listOf(it, SizeF(it.width, it.height - ICON_LABEL))
+            val trimmed = it.height - ICON_LABEL
+            if (trimmed < LOWEST) listOf(it) else listOf(it, SizeF(it.width, trimmed))
         }.distinct()
     }
 
@@ -150,11 +150,11 @@ abstract class MonthglassWidgetProvider(private val kind: WidgetKind) : HomeWidg
     private companion object {
         val TRIMMING_MAKERS = setOf("oneplus", "oppo", "realme")
 
-        /** In dp: more than any one-row widget, less than any of two. */
-        const val TWO_ROWS = 150f
-
         /** In dp: what those launchers take off, plus a little. */
         const val ICON_LABEL = 66f
+
+        /** In dp: the lowest widget there is something to draw for. */
+        const val LOWEST = 36f
 
         // Until the app has been opened once and sent its theme.
         val DEFAULT_LIGHT = WidgetSchedule.Palette(
