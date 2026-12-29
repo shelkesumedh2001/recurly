@@ -301,6 +301,11 @@ void main() {
     await setOnboardingComplete(tester, true);
     await tester.pumpWidget(bootApp());
     await tester.pump();
+    // The page without subscriptions has no such button.
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'gym');
+    await tester.pump();
     expect(find.byTooltip('Add subscription'), findsOneWidget);
     tester.view.viewInsets = const FakeViewPadding(bottom: 230);
     await tester.pump();
@@ -361,7 +366,7 @@ void main() {
     expect(find.text('Want a heads-up before it bills?'), findsOneWidget);
   });
 
-  testWidgets('the add button leaves the hints on an empty Home readable',
+  testWidgets('an empty Home has one button to add a subscription',
       (WidgetTester tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(360, 800);
@@ -377,16 +382,11 @@ void main() {
     };
     await tester.pumpWidget(bootApp());
     await tester.pump();
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
     await tester.pump(const Duration(seconds: 1));
     FlutterError.onError = reportError;
 
-    expect(
-      tester.getBottomLeft(find.text('Split costs with your household')).dy,
-      lessThanOrEqualTo(
-        tester.getTopLeft(find.byType(FloatingActionButton)).dy,
-      ),
-    );
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.text('Add subscription'), findsOneWidget);
   });
 
   testWidgets("the others' subscriptions follow the chosen order, too",

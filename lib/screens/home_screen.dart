@@ -255,6 +255,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           if (sub.name.toLowerCase().contains(searchQuery)) sub,
     ]..sort(ref.watch(homeSortOrderProvider));
     final ownIds = {for (final sub in household.own) sub.id};
+    // The page for this has its own button to add one.
+    final isFirstRun = (subscriptionsAsync.valueOrNull?.isEmpty ?? false) &&
+        partnerSubs.isEmpty &&
+        searchQuery.isEmpty;
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -479,18 +483,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, stack) => _buildErrorState(context, error.toString()),
       ),
-      floatingActionButton: LayoutBuilder(
-        // On a turned phone the keyboard leaves so little that the button
-        // would cover the ones of the app bar.
-        builder: (context, page) => page.maxHeight < 200
-            ? const SizedBox.shrink()
-            : FloatingActionButton(
-                onPressed: _showAddSubscriptionSheet,
-                tooltip: 'Add subscription',
-                elevation: 2,
-                child: const Icon(Icons.add, size: 28),
-              ),
-      ),
+      floatingActionButton: isFirstRun
+          ? null
+          : LayoutBuilder(
+              // On a turned phone the keyboard leaves so little that the button
+              // would cover the ones of the app bar.
+              builder: (context, page) => page.maxHeight < 200
+                  ? const SizedBox.shrink()
+                  : FloatingActionButton(
+                      onPressed: _showAddSubscriptionSheet,
+                      tooltip: 'Add subscription',
+                      elevation: 2,
+                      child: const Icon(Icons.add, size: 28),
+                    ),
+            ),
     );
   }
 
@@ -724,8 +730,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // First run: invite the first subscription and preview what the app
     // does — this is the onboarding, so no separate intro flow.
     return Padding(
-      // The round + button would cover the end of the last hint.
-      padding: const EdgeInsets.only(bottom: 72),
+      padding: const EdgeInsets.only(bottom: 16),
       child: AppEmptyState(
         icon: Icons.receipt_long_outlined,
         title: 'Track your first subscription',
