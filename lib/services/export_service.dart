@@ -605,14 +605,18 @@ class ExportService {
       ),
       child: pw.Column(
         children: [
-          pw.FittedBox(
-            fit: pw.BoxFit.scaleDown,
-            child: pw.Text(
-              value,
-              style: pw.TextStyle(
-                fontSize: 18,
-                fontWeight: pw.FontWeight.bold,
-                color: color,
+          // The same height in every box, however small the amount gets.
+          pw.SizedBox(
+            height: 22,
+            child: pw.FittedBox(
+              fit: pw.BoxFit.scaleDown,
+              child: pw.Text(
+                value,
+                style: pw.TextStyle(
+                  fontSize: 18,
+                  fontWeight: pw.FontWeight.bold,
+                  color: color,
+                ),
               ),
             ),
           ),
