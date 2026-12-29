@@ -322,6 +322,10 @@ class AuthService {
     if (user == null) throw StateError('Not signed in');
     const limit = Duration(seconds: 10);
     await user.updateDisplayName(name).timeout(limit);
+    // One from sign-up that is still waiting is outdated now, and so may be the
+    // profile.
+    await AccountLedger().setPendingName(user.uid, null);
+    await ensureProfile(user);
     await _firestore.collection('users').doc(user.uid).update({
       'displayName': name,
       'updatedAt': DateTime.now().toIso8601String(),
