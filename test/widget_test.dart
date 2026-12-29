@@ -39,6 +39,7 @@ import 'package:monthglass/utils/price_change.dart';
 import 'package:monthglass/utils/spend_history.dart';
 import 'package:monthglass/widgets/add_subscription_sheet.dart';
 import 'package:monthglass/widgets/analytics/budget_gauge.dart';
+import 'package:monthglass/widgets/theme/theme_preview_card.dart';
 
 /// Boots the real app shell (MonthglassApp → MainNavigation → HomeScreen)
 /// against mocked Firebase, a fake Firestore, and temp-dir Hive boxes.
@@ -441,6 +442,31 @@ void main() {
     expect(find.byType(OnboardingScreen), findsOneWidget);
     expect(find.text('Get Started'), findsOneWidget);
     expect(find.byType(MainNavigation), findsNothing);
+  });
+
+  testWidgets('the themes to choose from are not stretched on a wide screen',
+      (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: OnboardingScreen())),
+    );
+    for (final (size, perRow) in [
+      (const Size(360, 1600), 2),
+      (const Size(800, 1600), 3),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pump();
+      final cards = find.byType(ThemePreviewCard);
+      final top = tester.getTopLeft(cards.first).dy;
+      expect(
+        [
+          for (final card in cards.evaluate())
+            if (tester.getTopLeft(find.byWidget(card.widget)).dy == top) card,
+        ],
+        hasLength(perRow),
+      );
+    }
   });
 
   testWidgets('Get Started persists onboarding completion',

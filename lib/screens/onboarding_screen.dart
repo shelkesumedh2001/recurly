@@ -76,8 +76,8 @@ class OnboardingScreen extends ConsumerWidget {
                         padding: const EdgeInsets.only(bottom: 8),
                         sliver: SliverGrid.builder(
                           gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
+                              SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 220,
                             crossAxisSpacing: 12,
                             mainAxisSpacing: 12,
                             childAspectRatio: isLargeText(context) ? 1.15 : 1.3,
