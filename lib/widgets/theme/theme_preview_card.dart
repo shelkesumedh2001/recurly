@@ -105,23 +105,28 @@ class ThemePreviewCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text(
-                      preset.name,
-                      style: TextStyle(
-                        color: preset.textColor,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                    // The check mark leaves too little space for a long name.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        preset.name,
+                        style: TextStyle(
+                          color: preset.textColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (isSelected)
+                  if (isSelected) ...[
+                    const SizedBox(width: 4),
                     Icon(
                       Icons.check_circle,
                       size: 16,
                       color: accentColor,
                     ),
+                  ],
                 ],
               ),
             ],
