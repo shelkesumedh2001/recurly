@@ -117,6 +117,31 @@ void main() {
     });
   });
 
+  test('a trial costs its trial price up to and including its last day', () {
+    double rate(DateTime month, DateTime today, DateTime end) => monthSpendRate(
+          [
+            _sub(price: 0, firstBill: DateTime(2026, 9, 1)).copyWith(
+              isFreeTrial: true,
+              trialEndDate: end,
+              priceAfterTrial: 12,
+            ),
+          ],
+          month,
+          shareOf: (_) => 1,
+          convert: _identity,
+          today: today,
+        );
+    final october = DateTime(2026, 10);
+    final end = DateTime(2026, 10, 20);
+    expect(rate(october, DateTime(2026, 10, 19, 15), end), 0);
+    expect(rate(october, DateTime(2026, 10, 20, 15), end), 0);
+    expect(rate(october, DateTime(2026, 10, 21, 15), end), 12);
+    // On the last day of the month, and looked back on.
+    final last = DateTime(2026, 10, 31);
+    expect(rate(october, DateTime(2026, 10, 31, 15), last), 0);
+    expect(rate(october, DateTime(2026, 11, 5), last), 12);
+  });
+
   group('computeSpendHistory', () {
     test('12 months, oldest first, ending with the current month', () {
       final h = computeSpendHistory(

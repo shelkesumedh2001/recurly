@@ -140,9 +140,9 @@ double monthSpendRate(
   final endOfMonth = DateTime(targetMonth.year, targetMonth.month + 1, 0);
   // "Still in its trial?" is judged today for the current month — the same
   // moment the hero total uses — and at month end for past months.
-  final asOf = today != null && today.isBefore(endOfMonth)
-      ? DateTime(today.year, today.month, today.day)
-      : endOfMonth;
+  final day =
+      today == null ? null : DateTime(today.year, today.month, today.day);
+  final isCurrent = day != null && !day.isAfter(endOfMonth);
   final startOfMonth = DateTime(targetMonth.year, targetMonth.month, 1);
 
   double total = 0;
@@ -159,10 +159,13 @@ double monthSpendRate(
     }
 
     final trialEnd = sub.isFreeTrial ? sub.trialEndDate : null;
+    final inTrial = trialEnd != null &&
+        (isCurrent
+            ? !sub.isTrialExpiredAt(day)
+            : DateTime(trialEnd.year, trialEnd.month, trialEnd.day)
+                .isAfter(endOfMonth));
     final ({double price, String currency}) charge;
-    if (trialEnd != null &&
-        DateTime(trialEnd.year, trialEnd.month, trialEnd.day)
-            .isAfter(asOf)) {
+    if (inTrial) {
       // Still in its trial that month: the trial price, once it existed
       // (same as the hero counts a running trial).
       if (sub.createdAt.isAfter(endOfMonth)) continue;
