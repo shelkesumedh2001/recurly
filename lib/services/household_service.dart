@@ -5,8 +5,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../models/household.dart';
 import '../utils/constants.dart';
-import '../utils/sync_time.dart';
+import '../utils/subscription_merge.dart';
 import 'auth_service.dart';
+import 'split_service.dart';
 import 'sync_service.dart';
 
 /// Service for managing household creation, invites, and membership
@@ -221,6 +222,7 @@ class HouseholdService {
             ?.cast<String>() ??
         [];
 
+    await _leaveSplits(uid);
     // Clean up only the caller's own split data
     // Partner's device will self-cleanup via householdCleanupProvider
     await cleanupOwnSplitData(uid);
@@ -256,6 +258,7 @@ class HouseholdService {
     final members =
         (data['members'] as List<dynamic>?)?.cast<String>() ?? [];
 
+    await _leaveSplits(uid);
     // Clean up only the caller's own split data (we can read our own collections)
     // Partner's device will self-cleanup via householdCleanupProvider
     await cleanupOwnSplitData(uid);
@@ -284,6 +287,17 @@ class HouseholdService {
     // Delete household
     await _timed(
         _firestore.collection('households').doc(householdId).delete(),);
+  }
+
+  /// Take [uid] off the splits of the others while they are still in reach:
+  /// one that kept naming them would be back when they join again. Best
+  /// effort, as the owners' devices do that too.
+  Future<void> _leaveSplits(String uid) async {
+    try {
+      await SplitService().leaveAllSplits(uid);
+    } catch (e) {
+      debugPrint('Splits not left: $e');
+    }
   }
 
   /// Clean up the caller's own split data (Firestore only).
@@ -323,16 +337,7 @@ class HouseholdService {
           // Own subscription — clear splitWith if present
           final splitWith = data['splitWith'] as List<dynamic>?;
           if (splitWith != null && splitWith.isNotEmpty) {
-            // Just newer, so that my other devices take the cleared split
-            // but a change still to be uploaded isn't lost to it.
-            writes.add((b) => b.update(doc.reference, {
-                  'splitWith': FieldValue.delete(),
-                  if (data['splitMadeVisible'] == true) ...{
-                    'householdVisible': false,
-                    'splitMadeVisible': false,
-                  },
-                  'updatedAt': justAfterDoc(data).toUtc().toIso8601String(),
-                }),);
+            writes.add((b) => b.update(doc.reference, withoutSplit(data)));
           }
         }
       }

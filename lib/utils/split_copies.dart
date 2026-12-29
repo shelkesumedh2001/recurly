@@ -154,13 +154,8 @@ Subscription? partnerCopyFor(
     priceAfterTrial:
         ownerSub.priceAfterTrial == null ? null : ownerSub.priceAfterTrial! * share,
     ownerUid: ownerUid,
-    householdVisible: ownerSub.householdVisible,
     priceHistory: ownerSub.priceHistory
-        ?.map((e) => {
-              ...e,
-              for (final key in const ['price', 'newPrice'])
-                if (e[key] case final num price) key: price * share,
-            },)
+        ?.map((e) => {...e, 'price': (e['price'] as num) * share})
         .toList(),
     customDays: ownerSub.customDays,
     // The owner's custom category: resolved from their synced categories.
@@ -286,16 +281,8 @@ SplitSyncPlan planSplitSync({
       continue;
     }
 
-    final splits = sub.splitWith;
-    if (splits == null || splits.isEmpty) continue;
-    final kept = splits.where((e) => members.contains(e['uid'])).toList();
-    if (kept.length != splits.length) {
-      own.add(
-        kept.isEmpty
-            ? sub.withoutSplit(updatedAt: clock.now())
-            : sub.copyWith(splitWith: kept, updatedAt: clock.now()),
-      );
-    }
+    final split = sub.splitWith ?? const <Map<String, dynamic>>[];
+    if (split.any((e) => !members.contains(e['uid']))) own.add(sub);
   }
 
   for (final entry in desired.entries) {
@@ -378,20 +365,9 @@ String? backupOwnerOf(Map<String, dynamic> data, List<Subscription> subs) {
     var restored = sub;
     if (myUid != null) restored = restored.copyWith(ownerUid: myUid);
     if (otherAccount) {
-      restored = restored.copyWith(
-        clearSplitWith: true,
-        householdVisible:
-            restored.householdVisible && !restored.splitMadeVisible,
-        splitMadeVisible: false,
-      );
+      restored = restored.copyWith(clearSplitWith: true);
     } else if (current != null) {
-      final split = current.splitWith;
-      restored = restored.copyWith(
-        splitWith: split,
-        clearSplitWith: split == null,
-        splitMadeVisible: current.splitMadeVisible,
-        householdVisible: current.householdVisible,
-      );
+      restored = restored.sharedLike(current);
     }
     write.add(restored);
   }

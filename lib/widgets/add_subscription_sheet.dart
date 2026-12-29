@@ -108,8 +108,13 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   bool get _isEditMode => widget.subscription != null;
 
   /// Whether the household can see this sub (only shown in a household).
+  /// Null until the user touches the switch.
+  bool? _shareChoice;
+
   /// New subs follow the "what the household sees" choice.
-  late bool _householdVisible =
+  bool get _householdVisible =>
+      _shareChoice ??
+      widget.subscription?.sharedWithAll ??
       ref.read(preferencesProvider).householdShareAll;
 
   bool get _isSplit {
@@ -147,7 +152,6 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
         method: sub.cardId == null ? sub.paymentMethod : null,
       );
       _notesController.text = sub.notes ?? '';
-      _householdVisible = sub.householdVisible;
       _showTemplates = false; // Don't show templates when editing
       // Trial fields
       _isFreeTrial = sub.isFreeTrial;
@@ -527,7 +531,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                     value: _isSplit || _householdVisible,
                     onChanged: _isSplit
                         ? null
-                        : (v) => setState(() => _householdVisible = v),
+                        : (v) => setState(() => _shareChoice = v),
                   ),
                   const SizedBox(height: AppConstants.spacing16),
                 ],
@@ -935,7 +939,10 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
             ...?existing.priceHistory,
             {
               'price': oldCharge,
-              'newPrice': newCharge,
+              // Not the new price itself: a member's copy has these entries
+              // scaled to their share, and versions before 1.1.0 only know
+              // to do that with the old one.
+              if (oldCharge > 0) 'factor': newCharge / oldCharge,
               'currency': existing.currency,
               'date': clock.now().toIso8601String(),
             },
@@ -965,10 +972,6 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           clearPaymentMethod: _paidWith.method == null,
           notes: notes,
           clearNotes: notes == null,
-          householdVisible: _isSplit || _householdVisible,
-          // Set by hand from here on.
-          splitMadeVisible: _householdVisible == existing.householdVisible &&
-              existing.splitMadeVisible,
           customCategoryId:
               _selectedCategory.isCustom ? _selectedCategory.id : null,
           // An unchanged pick keeps a custom id this device can't resolve
@@ -997,12 +1000,15 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           notes: notes,
           customCategoryId:
               _selectedCategory.isCustom ? _selectedCategory.id : null,
-          householdVisible: _householdVisible,
+          sharedWithAll: _householdVisible,
+          sharingChosenAt: clock.now(),
         );
       }
 
       if (_isEditMode) {
-        await ref.read(subscriptionProvider.notifier).updateSubscription(subscription);
+        await ref
+            .read(subscriptionProvider.notifier)
+            .updateSubscription(subscription, sharedWithAll: _shareChoice);
       } else {
         await ref.read(subscriptionProvider.notifier).addSubscription(subscription);
       }

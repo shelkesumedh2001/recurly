@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/subscription.dart';
 import '../providers/auth_providers.dart';
 import '../providers/household_providers.dart';
-import '../providers/preferences_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../services/split_service.dart';
 import '../utils/money.dart';
@@ -494,19 +493,10 @@ class _SplitSubscriptionSheetState
     if (user == null) return;
 
     await _run(
-      () async {
-        await SplitService().removeSplit(
-          ownerUid: user.uid,
-          subId: widget.subscription.id,
-        );
-        // "Only what I split": this sub goes private again — only this
-        // one; others the user chose to show stay visible.
-        if (!ref.read(preferencesProvider).householdShareAll) {
-          await ref
-              .read(subscriptionProvider.notifier)
-              .setHouseholdVisible(widget.subscription.id, visible: false);
-        }
-      },
+      () => SplitService().removeSplit(
+        ownerUid: user.uid,
+        subId: widget.subscription.id,
+      ),
       done: 'Stopped splitting ${widget.subscription.name}',
     );
   }

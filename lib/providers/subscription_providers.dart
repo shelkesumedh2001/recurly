@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/enums.dart';
 import '../models/subscription.dart';
 import '../models/sync_status.dart';
 import '../services/account_ledger.dart';
@@ -13,6 +14,9 @@ import '../services/notification_service.dart';
 import '../services/sync_queue.dart';
 import '../services/sync_service.dart';
 import '../utils/constants.dart';
+import '../utils/split_copies.dart';
+import '../utils/subscription_merge.dart';
+import '../utils/sync_time.dart';
 import 'auth_providers.dart';
 import 'currency_providers.dart';
 import 'preferences_providers.dart';
@@ -165,14 +169,10 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   }
 
   /// Push to sync if enabled (fire-and-forget to avoid blocking UI offline)
-  void _syncPush(Subscription subscription, {bool setsVisibility = false}) {
+  void _syncPush(Subscription subscription) {
     final user = _ref.read(currentFirebaseUserProvider);
     if (user != null) {
-      SyncService().pushSubscription(
-        user.uid,
-        subscription,
-        setsVisibility: setsVisibility,
-      );
+      SyncService().pushSubscription(user.uid, subscription);
       return;
     }
     // Signed out: goes up when the account it belongs to signs in again,
@@ -183,7 +183,6 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
         owner,
         subscription.id,
         data: subscription.toJson(),
-        sharedWithAll: setsVisibility ? subscription.sharedWithAll : null,
       );
     }
   }
@@ -205,7 +204,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   Future<void> addSubscription(Subscription subscription) async {
     try {
       subscription
-        ..updatedAt = clock.now()
+        ..updatedAt = userTime()
         // Before it is stored: without an owner it would go to whichever
         // account signs in next.
         ..ownerUid ??= _ref.read(currentFirebaseUserProvider)?.uid;
@@ -219,20 +218,37 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     }
   }
 
-  /// Update an existing subscription
-  Future<void> updateSubscription(Subscription subscription) async {
+  /// Update an existing subscription.
+  ///
+  /// How it is split and who sees it stay as they are now, whatever
+  /// [subscription] says: that may be from before another device changed them.
+  /// [sharedWithAll] is the user's new choice of who sees it, if they made one.
+  Future<void> updateSubscription(
+    Subscription subscription, {
+    bool? sharedWithAll,
+  }) async {
     try {
-      final before = _databaseService.getSubscriptionById(subscription.id);
-      subscription.updatedAt = clock.now();
-      await _databaseService.updateSubscription(subscription);
-      await loadSubscriptions();
-      _syncPush(
-        subscription,
-        setsVisibility: before != null &&
-            before.householdVisible != subscription.householdVisible,
+      final current = _databaseService.getSubscriptionById(subscription.id);
+      final kept =
+          current == null ? subscription : subscription.sharedLike(current);
+      final updated = kept.copyWith(
+        sharing: sharedWithAll == null
+            ? null
+            : (
+                withAll: sharedWithAll,
+                at: userTime(previous: kept.sharingChosenAt),
+              ),
+        // Only who sees it: what this device has may be out of date, and must
+        // not count as entered now.
+        updatedAt: current != null && !copyDiffers(kept, current)
+            ? current.updatedAt
+            : userTime(previous: current?.updatedAt),
       );
+      await _databaseService.updateSubscription(updated);
+      await loadSubscriptions();
+      _syncPush(updated);
 
-      await _updateReminders(subscription);
+      await _updateReminders(updated);
     } catch (e) {
       rethrow;
     }
@@ -243,26 +259,14 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     try {
       // Cancel notifications before deleting
       await _notificationService.cancelSubscriptionNotifications(id);
-      await _databaseService.deleteSubscription(id);
-      await loadSubscriptions();
+      final deleted = _databaseService.deleteSubscription(id);
+      // In the same step: until the sync knows, it could bring the sub back.
       _syncDelete(id);
+      await deleted;
+      await loadSubscriptions();
     } catch (e) {
       rethrow;
     }
-  }
-
-  /// Show or hide one of my subs from the household.
-  Future<void> setHouseholdVisible(String id, {required bool visible}) async {
-    final sub = _databaseService.getSubscriptionById(id);
-    if (sub == null || sub.householdVisible == visible) return;
-    final updated = sub.copyWith(
-      householdVisible: visible,
-      splitMadeVisible: false,
-      updatedAt: clock.now(),
-    );
-    await _databaseService.updateSubscription(updated);
-    _syncPush(updated, setsVisibility: true);
-    await loadSubscriptions();
   }
 
   /// Apply "what the household sees" to my own subs: everything, or only
@@ -270,31 +274,72 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   /// Copies of other members' subs are left alone.
   Future<void> applyHouseholdVisibility({required bool shareAll}) async {
     final uid = _ref.read(currentFirebaseUserProvider)?.uid;
-    for (final sub in _databaseService.getAllSubscriptions()) {
-      if (sub.ownerUid != null && sub.ownerUid != uid) continue;
-      final isSplit = sub.splitWith?.isNotEmpty ?? false;
-      final visible = shareAll || isSplit;
-      // A split sub stays visible, and follows the choice once it ends.
-      final splitOnly = isSplit && !shareAll;
-      if (sub.householdVisible == visible &&
-          sub.splitMadeVisible == splitOnly) {
-        continue;
-      }
-      final updated = sub.copyWith(
-        householdVisible: visible,
-        splitMadeVisible: splitOnly,
-        updatedAt: clock.now(),
-      );
-      await _databaseService.updateSubscription(updated);
-      // Awaited (not fire-and-forget): hiding should land before a
-      // household join makes the subs readable to others.
-      if (uid != null) {
-        await SyncService()
-            .pushSubscription(uid, updated, setsVisibility: true);
-      } else {
-        _syncPush(updated, setsVisibility: true);
-      }
+    final now = clock.now();
+    if (uid != null) {
+      await AccountLedger().setSharingChoice(uid, (withAll: shareAll, at: now));
     }
+    final hidden = <String>{};
+    final updated = await _databaseService.updateWhere((sub) {
+      if (sub.ownerUid != null && sub.ownerUid != uid) return null;
+      // Also where it changes nothing: it replaces a different choice made
+      // earlier on another device, which may not have arrived yet.
+      final changed = sub.copyWith(
+        sharing: (
+          withAll: shareAll,
+          at: userTime(previous: sub.sharingChosenAt, now: now),
+        ),
+      );
+      if (sub.householdVisible && !changed.householdVisible) hidden.add(sub.id);
+      return changed;
+    });
+    if (uid == null) {
+      updated.forEach(_syncPush);
+    } else {
+      await Future.wait([
+        for (final sub in updated) SyncQueue().enqueuePush(uid, sub.id),
+      ]);
+      // Awaited (not fire-and-forget): hiding should land before a household
+      // join makes the subs readable to others.
+      for (final sub in updated) {
+        if (!hidden.contains(sub.id)) continue;
+        await SyncService().pushSubscription(uid, sub);
+      }
+      unawaited(SyncService().drainPendingOps(uid));
+    }
+    await loadSubscriptions();
+  }
+
+  /// Versions before 1.1.0 made a private sub visible to split it, without a
+  /// note that it was private. With "only the ones I split", that is what it
+  /// goes back to.
+  Future<void> settleOldSplits() async {
+    if (_ref.read(preferencesProvider).householdShareAll) return;
+    final uid = _ref.read(currentFirebaseUserProvider)?.uid;
+    final settled = await _databaseService.updateWhere(
+      (sub) => sub.ownerUid == uid &&
+              sub.isSplit &&
+              sub.sharedWithAll &&
+              sub.sharingChosenAt == null
+          ? sub.copyWith(sharing: (withAll: false, at: versionTime(sub)))
+          : null,
+    );
+    settled.forEach(_syncPush);
+  }
+
+  /// Move what is in the deleted custom category [categoryId] to "Other".
+  Future<void> moveToOther(String categoryId) async {
+    final moved = await _databaseService.updateWhere(
+      (sub) => sub.customCategoryId != categoryId
+          ? null
+          // Not a change of the sub itself: a newer one made on another device
+          // has to win.
+          : sub.copyWith(
+              category: SubscriptionCategory.other,
+              clearCustomCategoryId: true,
+              updatedAt: justAfter(versionTime(sub)),
+            ),
+    );
+    moved.forEach(_syncPush);
     await loadSubscriptions();
   }
 
@@ -305,14 +350,8 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       // Cancel notifications before archiving
       await _notificationService.cancelSubscriptionNotifications(id);
       await _databaseService.archiveSubscription(id, endedOn: endedOn);
-      // Bump updatedAt and push to remote so the change isn't reverted by
-      // the remote listener's last-write-wins on next sync tick.
       final updated = _databaseService.getSubscriptionById(id);
-      if (updated != null) {
-        updated.updatedAt = clock.now();
-        await _databaseService.updateSubscription(updated);
-        _syncPush(updated);
-      }
+      if (updated != null) _syncPush(updated);
       await loadSubscriptions();
     } catch (e) {
       rethrow;
@@ -325,8 +364,6 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       await _databaseService.unarchiveSubscription(id);
       final updated = _databaseService.getSubscriptionById(id);
       if (updated != null) {
-        updated.updatedAt = clock.now();
-        await _databaseService.updateSubscription(updated);
         _syncPush(updated);
         // Reschedule renewal notifications now that it's active again
         await _updateReminders(updated);
@@ -360,6 +397,10 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   Future<void> restoreFromRecentlyDeleted(String id) async {
     try {
       await _databaseService.restoreFromRecentlyDeleted(id);
+      // On purpose, so missing in the account must not read as deleted there:
+      // its 30 days may be over by the time this arrives.
+      final owner = AccountLedger().dataOwner;
+      if (owner != null) await AccountLedger().removeSynced(owner, [id]);
       await loadSubscriptions();
 
       // Reschedule notifications and re-push to remote after restoring

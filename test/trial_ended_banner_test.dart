@@ -30,7 +30,10 @@ class _FakeNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       calls.add('unarchive $id');
 
   @override
-  Future<void> updateSubscription(Subscription subscription) async {
+  Future<void> updateSubscription(
+    Subscription subscription, {
+    bool? sharedWithAll,
+  }) async {
     calls.add('update ${subscription.id}');
     updated = subscription;
     expired.state = [];

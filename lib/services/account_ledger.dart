@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
 
+import '../models/subscription.dart';
 import '../utils/constants.dart';
 
 /// What this device remembers about the accounts used on it: whose data it
@@ -15,6 +16,7 @@ class AccountLedger {
   static const String _ownerKey = 'dataOwner';
   static const String _unverifiedKey = 'unverified';
   static String _syncedKey(String uid) => 'synced:$uid';
+  static String _sharingKey(String uid) => 'sharing:$uid';
 
   Box<dynamic>? _debugBox;
 
@@ -80,6 +82,20 @@ class AccountLedger {
       await _box?.put(_unverifiedKey, ids.toList());
     }
   }
+
+  /// The last choice made here for all subs of [uid] at once, or null. It
+  /// also counts for those that reach this device only later.
+  SharingChoice? sharingChoice(String uid) {
+    final raw = _box?.get(_sharingKey(uid));
+    if (raw is! Map) return null;
+    return (withAll: raw['withAll'] as bool, at: raw['at'] as DateTime);
+  }
+
+  Future<void> setSharingChoice(String uid, SharingChoice choice) async =>
+      _box?.put(
+        _sharingKey(uid),
+        {'withAll': choice.withAll, 'at': choice.at},
+      );
 
   /// Forget what [uid]'s cloud holds, so nothing local counts as deleted.
   Future<void> forgetSynced(String uid) async =>

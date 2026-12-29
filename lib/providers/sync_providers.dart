@@ -59,6 +59,7 @@ final syncInitProvider = Provider<void>((ref) {
     // Force reload subscriptions after sync completes
     final subscriptions = ref.read(subscriptionProvider.notifier)
       ..rebuildReminders();
+    await subscriptions.settleOldSplits();
     await subscriptions.loadSubscriptions();
     ref.read(firstSyncDoneProvider.notifier).state = true;
     debugPrint('Sync initialized reactively for ${user.uid}');

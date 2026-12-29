@@ -12,6 +12,7 @@ import '../models/subscription.dart';
 import '../models/theme_preferences.dart';
 import '../utils/constants.dart';
 import '../utils/schema.dart';
+import '../utils/sync_time.dart';
 
 /// Database service for managing subscriptions with Hive
 class DatabaseService {
@@ -166,6 +167,26 @@ class DatabaseService {
     }
   }
 
+  /// Replace every subscription for which [change] returns something, and
+  /// return the new ones.
+  ///
+  /// All in one step: written one after the other, a later one could undo what
+  /// the sync stored meanwhile.
+  Future<List<Subscription>> updateWhere(
+    Subscription? Function(Subscription sub) change,
+  ) async {
+    try {
+      final updated = {
+        for (final sub in _box.values)
+          if (change(sub) case final changed?) changed.id: changed,
+      };
+      await _box.putAll(updated);
+      return updated.values.toList();
+    } catch (e) {
+      throw Exception('Failed to update subscriptions: $e');
+    }
+  }
+
   /// Archive a subscription (soft delete)
   Future<void> archiveSubscription(String id, {DateTime? endedOn}) async {
     try {
@@ -174,6 +195,7 @@ class DatabaseService {
         final updated = subscription.copyWith(
           isArchived: true,
           archivedAt: endedOn ?? clock.now(),
+          updatedAt: userTime(previous: subscription.updatedAt),
         );
         await _box.put(id, updated);
       }
@@ -190,6 +212,7 @@ class DatabaseService {
         final updated = subscription.copyWith(
           isArchived: false,
           clearArchivedAt: true,
+          updatedAt: userTime(previous: subscription.updatedAt),
         );
         await _box.put(id, updated);
       }
@@ -326,8 +349,10 @@ class DatabaseService {
     try {
       final subscription = _box.get(id);
       if (subscription != null) {
-        final now = DateTime.now();
-        final updated = subscription.copyWith(deletedAt: now, updatedAt: now);
+        final updated = subscription.copyWith(
+          deletedAt: DateTime.now(),
+          updatedAt: userTime(previous: subscription.updatedAt),
+        );
         await _box.put(id, updated);
       }
     } catch (e) {
@@ -345,7 +370,7 @@ class DatabaseService {
       if (subscription != null) {
         final updated = subscription.copyWith(
           clearDeletedAt: true,
-          updatedAt: DateTime.now(),
+          updatedAt: userTime(previous: subscription.updatedAt),
         );
         await _box.put(id, updated);
       }

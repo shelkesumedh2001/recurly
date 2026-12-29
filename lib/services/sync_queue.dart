@@ -11,7 +11,6 @@ class PendingSyncOp {
     required this.op,
     required this.queuedAt,
     this.data,
-    this.sharedWithAll,
     required this.key,
   });
 
@@ -26,21 +25,18 @@ class PendingSyncOp {
   /// account signed in on this device. Null otherwise: the local copy counts.
   final Map<String, dynamic>? data;
 
-  /// The user's last choice in the queued changes of whether the household
-  /// sees the sub, or null.
-  final bool? sharedWithAll;
-
   /// Where the op is stored.
   final dynamic key;
 }
 
-/// Persistent queue of sync writes that failed to reach Firestore —
-/// typically because the device was offline (fixes the known gap where
-/// offline deletes only reached remote at the next full merge).
+/// Persistent queue of sync writes that haven't reached Firestore yet.
+///
+/// Every write is noted here before it is tried and removed once it worked, so
+/// none is lost when the device is offline, the app gets closed meanwhile, or
+/// another account signs in.
 ///
 /// Ops are keyed by account and subscription id so they coalesce: only the
-/// latest op
-/// per sub survives, which matches last-write-wins sync semantics (a
+/// latest op per sub survives, which matches last-write-wins sync semantics (a
 /// "delete forever" queued after a soft-delete push replaces it, etc.).
 /// Push ops don't store a payload — the current local sub is read from
 /// Hive at drain time, so a replayed push can never resurrect stale data.
@@ -79,56 +75,45 @@ class SyncQueue {
 
   /// Queue a push of the sub's current local state. [data] keeps that state
   /// for when the local copy may be gone by then.
-  Future<void> enqueuePush(
+  Future<PendingSyncOp> enqueuePush(
     String uid,
     String subId, {
     Map<String, dynamic>? data,
-    bool? sharedWithAll,
   }) =>
-      _enqueue(
-        uid,
-        subId,
-        opPush,
-        data: data,
-        // Not forgotten when a later change of the sub takes its place.
-        sharedWithAll: sharedWithAll ?? opFor(uid, subId)?.sharedWithAll,
-      );
-
-  /// Set the choice of the upload already waiting for [subId].
-  Future<void> setSharingChoice(
-    String uid,
-    String subId, {
-    required bool sharedWithAll,
-  }) async {
-    final op = opFor(uid, subId);
-    if (op == null || op.op != opPush) return;
-    final raw = _box.get(op.key);
-    if (raw is! Map) return;
-    await _box.put(op.key, {...raw, 'sharedWithAll': sharedWithAll});
-  }
+      _enqueue(uid, subId, opPush, data: data);
 
   /// Queue a remote hard-delete.
-  Future<void> enqueueDelete(String uid, String subId) =>
+  Future<PendingSyncOp> enqueueDelete(String uid, String subId) =>
       _enqueue(uid, subId, opDelete);
 
-  Future<void> _enqueue(
+  Future<PendingSyncOp> _enqueue(
     String uid,
     String subId,
     String op, {
     Map<String, dynamic>? data,
-    bool? sharedWithAll,
   }) async {
-    // Before 1.1.0 the key was the subscription id alone.
-    final old = _box.get(subId);
-    if (old is Map && old['uid'] == uid) await _box.delete(subId);
-    await _box.put('$uid/$subId', {
+    final key = '$uid/$subId';
+    final queuedAt = _clock();
+    // Before anything is awaited: callers rely on it being noted at once.
+    final stored = _box.put(key, {
       'uid': uid,
       'subId': subId,
       'op': op,
-      'queuedAt': _clock().toIso8601String(),
+      'queuedAt': queuedAt.toIso8601String(),
       if (data != null) 'data': data,
-      if (sharedWithAll != null) 'sharedWithAll': sharedWithAll,
     });
+    // Before 1.1.0 the key was the subscription id alone.
+    final old = _box.get(subId);
+    if (old is Map && old['uid'] == uid) await _box.delete(subId);
+    await stored;
+    return PendingSyncOp(
+      key: key,
+      uid: uid,
+      subId: subId,
+      op: op,
+      queuedAt: queuedAt,
+      data: data,
+    );
   }
 
   /// Pending ops for [uid], oldest first.
@@ -206,7 +191,6 @@ class SyncQueue {
           queuedAt:
               DateTime.tryParse(raw['queuedAt'] as String? ?? '') ?? _clock(),
           data: (raw['data'] as Map?)?.cast<String, dynamic>(),
-          sharedWithAll: raw['sharedWithAll'] as bool?,
         ),
       );
     }

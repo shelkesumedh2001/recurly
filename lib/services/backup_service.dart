@@ -16,6 +16,7 @@ import '../models/custom_category.dart';
 import '../models/subscription.dart';
 import '../utils/changelog.dart';
 import '../utils/split_copies.dart';
+import '../utils/sync_time.dart';
 import 'account_ledger.dart';
 import 'budget_service.dart';
 import 'credit_card_service.dart';
@@ -226,7 +227,12 @@ class BackupService {
     for (final sub in plan.write) {
       try {
         // Its split is brought in line with the account's at the next sync.
-        await DatabaseService().updateSubscription(sub.copyWith(updatedAt: now));
+        final current = DatabaseService().getSubscriptionById(sub.id);
+        await DatabaseService().updateSubscription(
+          sub.copyWith(
+            updatedAt: userTime(previous: current?.updatedAt, now: now),
+          ),
+        );
         subCount++;
       } catch (_) {
         skipped++;

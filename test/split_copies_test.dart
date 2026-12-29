@@ -210,7 +210,6 @@ void main() {
       expect(plan.deleteCopyIds, unorderedEquals(['youtube', 'disney']));
       expect(plan.updateOwn.map((s) => s.id),
           unorderedEquals(['netflix', 'spotify', 'times']),);
-      expect(plan.updateOwn.every((s) => s.splitWith == null), isTrue);
       expect(plan.upsertCopies, isEmpty);
     });
 
@@ -281,7 +280,7 @@ void main() {
         ownerDocs: {a: aOwn},
       );
       expect(plan.deleteCopyIds, ['hulu']);
-      expect(plan.updateOwn.single.splitWith!.single['uid'], a);
+      expect(plan.updateOwn.single.id, 'rent');
     });
   });
 

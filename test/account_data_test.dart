@@ -1,13 +1,19 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/split_proposal.dart';
 import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/preferences_providers.dart';
+import 'package:monthglass/providers/subscription_providers.dart';
 import 'package:monthglass/services/account_ledger.dart';
+import 'package:monthglass/services/credit_card_service.dart';
 import 'package:monthglass/services/database_service.dart';
 import 'package:monthglass/services/household_service.dart';
 import 'package:monthglass/services/split_service.dart';
@@ -15,90 +21,7 @@ import 'package:monthglass/services/sync_queue.dart';
 import 'package:monthglass/services/sync_service.dart';
 import 'package:monthglass/utils/split_copies.dart';
 
-/// [_real], where uploading fails: always, or only the first time.
-// ignore: avoid_implementing_value_types
-class _NoUploads implements FirebaseFirestore {
-  _NoUploads(this._real);
-
-  final FirebaseFirestore _real;
-
-  @override
-  CollectionReference<Map<String, dynamic>> collection(String path) =>
-      _real.collection(path);
-
-  @override
-  WriteBatch batch() => _real.batch();
-
-  @override
-  Future<T> runTransaction<T>(
-    TransactionHandler<T> transactionHandler, {
-    Duration timeout = const Duration(seconds: 30),
-    int maxAttempts = 5,
-  }) async =>
-      throw FirebaseException(plugin: 'firestore', code: 'unavailable');
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) =>
-      super.noSuchMethod(invocation);
-}
-
-/// [_real], where [during] happens while an upload is under way.
-class _WhileUploading extends _NoUploads {
-  _WhileUploading(super.real, this.during);
-
-  final Future<void> Function() during;
-
-  @override
-  Future<T> runTransaction<T>(
-    TransactionHandler<T> transactionHandler, {
-    Duration timeout = const Duration(seconds: 30),
-    int maxAttempts = 5,
-  }) async {
-    final result = await _real.runTransaction(transactionHandler);
-    await during();
-    return result;
-  }
-}
-
-/// [_real], where the first [failures] reads of a collection fail.
-class _FailFirstReads extends _NoUploads {
-  _FailFirstReads(super.real, this.failures);
-
-  int failures;
-
-  @override
-  CollectionReference<Map<String, dynamic>> collection(String path) {
-    if (failures-- > 0) {
-      throw FirebaseException(plugin: 'firestore', code: 'unavailable');
-    }
-    return _real.collection(path);
-  }
-
-  @override
-  Future<T> runTransaction<T>(
-    TransactionHandler<T> transactionHandler, {
-    Duration timeout = const Duration(seconds: 30),
-    int maxAttempts = 5,
-  }) =>
-      _real.runTransaction(transactionHandler);
-}
-
-class _FailFirstUpload extends _NoUploads {
-  _FailFirstUpload(super.real);
-
-  bool _failed = false;
-
-  @override
-  Future<T> runTransaction<T>(
-    TransactionHandler<T> transactionHandler, {
-    Duration timeout = const Duration(seconds: 30),
-    int maxAttempts = 5,
-  }) async {
-    if (_failed) return _real.runTransaction(transactionHandler);
-    _failed = true;
-    throw FirebaseException(plugin: 'firestore', code: 'unavailable');
-  }
-}
+import 'helpers/fakes.dart';
 
 /// Whose data is whose: switching accounts on one device, deletes made on
 /// another device, deleting the account, and splits between two people.
@@ -120,8 +43,8 @@ void main() {
     double price = 100,
     DateTime? updatedAt,
     List<Map<String, dynamic>>? split,
-    bool visible = true,
-    bool splitMadeVisible = false,
+    bool shared = true,
+    DateTime? chosenAt,
   }) =>
       Subscription(
         id: id,
@@ -134,34 +57,53 @@ void main() {
         updatedAt: updatedAt ?? DateTime(2026, 12),
         ownerUid: owner,
         splitWith: split,
-        householdVisible: visible,
-        splitMadeVisible: splitMadeVisible,
+        sharedWithAll: shared,
+        sharingChosenAt: chosenAt,
       );
 
   List<Map<String, dynamic>> half(String uid, {bool accepted = true}) => [
         {'uid': uid, 'sharePercent': 50.0, 'accepted': accepted},
       ];
 
+  Future<void> household(Set<String> members) async {
+    await fs.collection('households').doc('h').set({'members': [...members]});
+    for (final uid in members) {
+      await fs.collection('users').doc(uid).set({'householdId': 'h'});
+    }
+  }
+
   Future<void> signIn(String uid) async {
     await SyncService().initialize(uid);
-    await pumpEventQueue();
+    await settle();
   }
 
   Future<void> signOut() async {
     SyncService().dispose();
-    await pumpEventQueue();
+    await settle();
+  }
+
+  /// What the screens of the app use, with [uid] signed in.
+  SubscriptionNotifier appFor(String uid) {
+    final container = ProviderContainer(
+      overrides: [
+        currentFirebaseUserProvider.overrideWithValue(FakeUser(uid)),
+        notificationServiceProvider.overrideWithValue(NoReminders()),
+      ],
+    );
+    addTearDown(container.dispose);
+    return container.read(subscriptionProvider.notifier);
   }
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('account_data');
     Hive.init(dir.path);
     DatabaseService.registerAdapters();
-    subs = await Hive.openBox<Subscription>('subs');
-    queue = await Hive.openBox<dynamic>('queue');
-    ledgerBox = await Hive.openBox<dynamic>('ledger');
-    DatabaseService().debugSetSubscriptionsBox(subs);
-    SyncQueue.debugSetInstance(SyncQueue.withBox(queue));
-    AccountLedger().debugSetBox(ledgerBox);
+    subs = await memoryBox<Subscription>('subs');
+    queue = await memoryBox<dynamic>('queue');
+    ledgerBox = await memoryBox<dynamic>('ledger');
+    DatabaseService().debugSetSubscriptionsBox(SlowBox(subs));
+    SyncQueue.debugSetInstance(SyncQueue.withBox(SlowBox(queue)));
+    AccountLedger().debugSetBox(SlowBox(ledgerBox));
     fs = FakeFirebaseFirestore();
     SyncService.debugFirestoreOverride = fs;
     SplitService.debugFirestoreOverride = fs;
@@ -245,12 +187,80 @@ void main() {
       await signOut();
 
       // The first upload fails: the merge must not lose it either.
-      SyncService.debugFirestoreOverride = _FailFirstUpload(fs);
+      SyncService.debugFirestoreOverride = FailFirstUpload(fs);
       await signIn(a);
       expect(subs.get('s')!.price, 2);
       await SyncService().forceSync(a);
       expect(subs.get('s')!.price, 2);
       expect((await cloud(a).doc('s').get()).data()!['price'], 2);
+    });
+
+    test('a change is kept when the app closes before it is uploaded', () async {
+      await signIn(a);
+      final edited = sub('s', owner: a, updatedAt: DateTime(2026, 12, 9));
+      await subs.put('s', edited);
+      SyncService.debugFirestoreOverride = Hanging(fs);
+      unawaited(SyncService().pushSubscription(a, edited));
+      await signOut();
+
+      SyncService.debugFirestoreOverride = fs;
+      await signIn(b);
+      expect(subs.isEmpty, isTrue);
+      await signOut();
+      await signIn(a);
+      expect((await cloud(a).doc('s').get()).exists, isTrue);
+    });
+
+    test('a kept change is not lost to one made after signing in', () async {
+      await cloud(a).doc('s').set(sub('s', owner: a).toJson());
+      await SyncQueue().enqueuePush(
+        a,
+        's',
+        data: sub(
+          's',
+          owner: a,
+          updatedAt: DateTime(2026, 12, 8),
+          shared: false,
+          chosenAt: DateTime(2026, 12, 8),
+        ).toJson(),
+      );
+      await subs.put('s', sub('s', owner: a));
+      await AccountLedger().setDataOwner(a);
+      SyncService.debugFirestoreOverride = Offline(fs);
+      await signIn(a);
+      final edited =
+          subs.get('s')!.copyWith(price: 7, updatedAt: DateTime(2026, 12, 9));
+      await subs.put('s', edited);
+      await SyncService().pushSubscription(a, edited);
+      await signOut();
+      SyncService.debugFirestoreOverride = fs;
+      await signIn(a);
+      final doc = (await cloud(a).doc('s').get()).data()!;
+      expect((doc['price'], doc['householdVisible']), (7, false));
+    });
+
+    test('a kept change does not hide a newer version that has arrived',
+        () async {
+      await SyncQueue().enqueuePush(a, 's', data: sub('s', owner: a).toJson());
+      await subs.put(
+        's',
+        sub('s', owner: a, price: 7, updatedAt: DateTime(2026, 12, 9)),
+      );
+      await AccountLedger().setDataOwner(a);
+      SyncService.debugFirestoreOverride = Offline(fs);
+      await signIn(a);
+      expect(subs.get('s')!.price, 7);
+    });
+
+    test("a member's copies stay when the app starts again", () async {
+      await cloud(b)
+          .doc('gym')
+          .set(sub('gym', owner: a, price: 50).toJson());
+      await signIn(b);
+      await signOut();
+      SyncService.debugFirestoreOverride = Offline(fs);
+      await signIn(b);
+      expect(subs.get('gym')!.price, 50);
     });
 
     test('what was added without an account goes to the one signing in',
@@ -341,8 +351,133 @@ void main() {
     expect(docs.single.data()['deletedAt'], isNull);
   });
 
+  test('restoring a sub counts when its document expired meanwhile', () async {
+    final deleted = sub('s', owner: a)
+        .copyWith(deletedAt: DateTime.now().subtract(const Duration(days: 29)));
+    await cloud(a).doc('s').set(deleted.toJson());
+    await signIn(a);
+    await signOut();
+    SyncService.debugFirestoreOverride = Offline(fs);
+    await appFor(a).restoreFromRecentlyDeleted('s');
+    await settle();
+    // Another device removes it for good, as its 30 days are over.
+    await cloud(a).doc('s').delete();
+    SyncService.debugFirestoreOverride = fs;
+    await signIn(a);
+    expect(subs.get('s')!.deletedAt, isNull);
+    expect((await cloud(a).doc('s').get()).exists, isTrue);
+  });
+
+  test('removing its card or category does not bring back an old price',
+      () async {
+    final stale = sub('s', owner: a)
+        .copyWith(cardId: 'amex', customCategoryId: 'pets');
+    await subs.put('s', stale);
+    await cloud(a).doc('s').set(
+          stale
+              .copyWith(price: 120, updatedAt: DateTime(2026, 12, 5))
+              .toJson(),
+        );
+    SyncService.debugFirestoreOverride = Offline(fs);
+    await CreditCardService().deleteCard('amex');
+    await appFor(a).moveToOther('pets');
+    expect(subs.get('s')!.cardId, isNull);
+    expect(subs.get('s')!.customCategoryId, isNull);
+    SyncService.debugFirestoreOverride = fs;
+    await signIn(a);
+    expect(subs.get('s')!.price, 120);
+  });
+
+  test('a split that arrives during an upload stays', () async {
+    await household({a, b});
+    await cloud(a).doc('s').set(sub('s', owner: a).toJson());
+    await signIn(a);
+    SyncService.debugFirestoreOverride = WhileUploading(fs, () async {
+      if (subs.get('s')!.isSplit) return;
+      await cloud(a).doc('s').update({
+        'splitWith': half(b),
+        'updatedAt': DateTime(2026, 12, 10).toUtc().toIso8601String(),
+      });
+      await settle();
+    });
+    final edited =
+        sub('s', owner: a, price: 7, updatedAt: DateTime(2026, 12, 9));
+    await subs.put('s', edited);
+    await SyncService().pushSubscription(a, edited);
+    await settle();
+    expect(subs.get('s')!.splitWith, hasLength(1));
+  });
+
+  test('a change made while it turns out to be deleted elsewhere counts',
+      () async {
+    await AccountLedger().addSynced(a, ['s']);
+    final sent = sub('s', owner: a);
+    await subs.put('s', sent);
+    SyncService.debugFirestoreOverride = WhileUploading(
+      fs,
+      () => subs.put(
+        's',
+        sub('s', owner: a, price: 7, updatedAt: DateTime(2026, 12, 9)),
+      ),
+    );
+    await SyncService().pushSubscription(a, sent);
+    expect(subs.get('s')!.price, 7);
+  });
+
+  test('syncing by hand uploads what was not queued', () async {
+    await cloud(a)
+        .doc('s')
+        .set(sub('s', owner: a).copyWith(cardId: 'amex').toJson());
+    await signIn(a);
+    await CreditCardService().deleteCard('amex');
+    await SyncService().forceSync(a);
+    await settle();
+    expect((await cloud(a).doc('s').get()).data()!['cardId'], isNull);
+  });
+
+  test('what was in a deleted category is moved in the account, too', () async {
+    await cloud(a).doc('s').set(
+          sub('s', owner: a)
+              .copyWith(customCategoryId: 'pets', isArchived: true)
+              .toJson(),
+        );
+    await signIn(a);
+    await appFor(a).moveToOther('pets');
+    await settle();
+    final doc = (await cloud(a).doc('s').get()).data()!;
+    expect(doc['customCategoryId'], isNull);
+    expect(doc['price'], 100);
+  });
+
+  test('a deleted sub does not come back with a change made elsewhere',
+      () async {
+    await cloud(a).doc('s').set(sub('s', owner: a).toJson());
+    await signIn(a);
+    final deleting = appFor(a).deleteSubscription('s');
+    await cloud(a).doc('s').set(
+          sub('s', owner: a, price: 120, updatedAt: DateTime(2026, 12, 9))
+              .toJson(),
+        );
+    await deleting;
+    await settle();
+    expect(subs.isEmpty, isTrue);
+    expect((await cloud(a).doc('s').get()).exists, isFalse);
+  });
+
+  test('a sub that was deleted here before can be deleted elsewhere', () async {
+    await signIn(a);
+    // Was never uploaded, so nothing tells that the delete is done.
+    await SyncService().deleteRemoteSubscription(a, 's');
+    await cloud(a).doc('s').set(sub('s', owner: a).toJson());
+    await settle();
+    expect(subs.get('s'), isNotNull);
+    await cloud(a).doc('s').delete();
+    await settle();
+    expect(subs.isEmpty, isTrue);
+  });
+
   test('a late failure does not replace what was queued since', () async {
-    SyncService.debugFirestoreOverride = _NoUploads(fs);
+    SyncService.debugFirestoreOverride = NoUploads(fs);
     final push = SyncService().pushSubscription(a, sub('s', owner: a));
     await SyncQueue().enqueueDelete(a, 's');
     await push;
@@ -351,7 +486,7 @@ void main() {
 
   test('a permanent delete that could not be sent yet stays deleted', () async {
     await cloud(a).doc('s').set(sub('s', owner: a).toJson());
-    SyncService.debugFirestoreOverride = _NoUploads(fs);
+    SyncService.debugFirestoreOverride = NoUploads(fs);
     await SyncQueue().enqueuePush(a, 'first');
     await subs.put('first', sub('first', owner: a));
     await SyncQueue().enqueueDelete(a, 's');
@@ -374,7 +509,7 @@ void main() {
     final restored = sub('s', owner: a);
     await subs.put('s', restored);
     await SyncService().pushSubscription(a, restored);
-    await pumpEventQueue();
+    await settle();
     expect(SyncQueue().isEmpty, isTrue);
     expect((await cloud(a).doc('s').get()).exists, isTrue);
   });
@@ -466,7 +601,7 @@ void main() {
   test('deleting the account clears the cloud and keeps the local data',
       () async {
     await cloud(a).doc('mine').set(
-          sub('mine', owner: a, split: half(b), splitMadeVisible: true).toJson(),
+          sub('mine', owner: a, split: half(b), shared: false).toJson(),
         );
     await cloud(a).doc('theirs').set(sub('theirs', owner: b).toJson());
     final categories = fs.collection('users').doc(a).collection('categories');
@@ -478,7 +613,7 @@ void main() {
     final sync = SyncService()..dispose();
     await sync.deleteCloudData(a, forGood: true);
     await sync.releaseLocalData(a);
-    await pumpEventQueue();
+    await settle();
 
     expect((await cloud(a).get()).docs, isEmpty);
     expect((await categories.get()).docs, isEmpty);
@@ -532,7 +667,7 @@ void main() {
               .having((e) => e.message, 'message', contains(r'$150.00')),
         ),
       );
-      await pumpEventQueue();
+      await settle();
       expect(subs.isEmpty, isTrue);
       final offer = SplitProposal.fromJson((await inbox().get()).data()!);
       expect((offer.totalPrice, offer.accepted), (300, false));
@@ -563,14 +698,14 @@ void main() {
 
     test('an edit made elsewhere does not bring an ended split back', () async {
       // This device still lists the split that ended in the account.
-      await cloud(a).doc('gym').set(sub('gym', owner: a, visible: false).toJson());
+      await cloud(a).doc('gym').set(sub('gym', owner: a, shared: false).toJson());
       final edited = sub(
         'gym',
         owner: a,
         price: 120,
         updatedAt: DateTime(2026, 12, 9),
         split: half(b),
-        splitMadeVisible: true,
+        shared: false,
       );
       await subs.put('gym', edited);
       await SyncService().pushSubscription(a, edited);
@@ -617,9 +752,91 @@ void main() {
           split: [...half(b), ...half('uid-c', accepted: false)],
         ),
       );
+      await household({a, 'uid-c'});
       await SyncService().syncSplits(a, members: {'uid-c'});
       final entries = (await cloud(a).doc('gym').get()).data()!['splitWith'];
       expect((entries as List).single, half('uid-c').single);
+    });
+
+    test('someone who joined since the member list was read stays', () async {
+      await cloud(a).doc('gym').set(
+            sub('gym', owner: a, split: half('uid-c', accepted: false)).toJson(),
+          );
+      await signIn(a);
+      await household({a, 'uid-c'});
+      await SyncService().syncSplits(a, members: const {});
+      expect(subs.get('gym')!.splitWith, hasLength(1));
+      expect(
+        (await cloud(a).doc('gym').get()).data()!['splitWith'],
+        hasLength(1),
+      );
+    });
+
+    test('a split made elsewhere with someone who has left is cleared',
+        () async {
+      await household({a, 'uid-c'});
+      await cloud(a).doc('gym').set(sub('gym', owner: a).toJson());
+      await signIn(a);
+      await SyncService().initializeHouseholdSync(a, 'h');
+      await cloud(a).doc('gym').set(
+            sub(
+              'gym',
+              owner: a,
+              split: half(b),
+              updatedAt: DateTime(2026, 12, 9),
+            ).toJson(),
+          );
+      await settle();
+      expect(subs.get('gym')!.splitWith, isNull);
+      expect((await cloud(a).doc('gym').get()).data()!['splitWith'], isNull);
+    });
+
+    test('leaving the household leaves the splits of the others, too',
+        () async {
+      await household({a, b});
+      await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
+      await cloud(b).doc('gym').set(sub('gym', owner: a, price: 50).toJson());
+      await HouseholdService.withFirestore(fs).leaveHousehold(b);
+      expect((await cloud(a).doc('gym').get()).data()!['splitWith'], isNull);
+      expect((await cloud(b).doc('gym').get()).exists, isFalse);
+      final h = (await fs.collection('households').doc('h').get()).data()!;
+      expect(h['members'], [a]);
+    });
+
+    test('an outdated copy goes although the split changed long ago', () async {
+      await household({a, b});
+      // The new share waits to be accepted; the copy has the old one.
+      await cloud(a)
+          .doc('gym')
+          .set(sub('gym', owner: a, split: half(b, accepted: false)).toJson());
+      await cloud(b).doc('gym').set(sub('gym', owner: a, price: 25).toJson());
+      unawaited(SyncService().initializeHouseholdSync(b, 'h'));
+      await signIn(b);
+      await settle();
+      expect(subs.isEmpty, isTrue);
+      expect((await cloud(b).doc('gym').get()).exists, isFalse);
+    });
+
+    test("a member's copy that wasn't uploaded yet stays a copy", () async {
+      await signIn(b);
+      await subs.put('gym', sub('gym', owner: a, price: 50));
+      await SyncService().forceSync(b);
+      expect(subs.get('gym')!.ownerUid, a);
+      expect((await cloud(b).doc('gym').get()).data()!['ownerUid'], a);
+    });
+
+    test('the household is read again once there is a connection', () async {
+      await household({a, b});
+      await cloud(a).doc('gym').set(sub('gym', owner: a).toJson());
+      SyncService().splitRetryDelay = const Duration(milliseconds: 20);
+      addTearDown(
+        () => SyncService().splitRetryDelay = const Duration(seconds: 45),
+      );
+      SyncService.debugFirestoreOverride = Offline(fs);
+      await SyncService().initializeHouseholdSync(b, 'h');
+      SyncService.debugFirestoreOverride = fs;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(SyncService().partnerSubscriptions.value, hasLength(1));
     });
 
     test('a member leaving does not bring back an old price', () async {
@@ -645,138 +862,13 @@ void main() {
     test('a member who left offline is taken off at the next try', () async {
       await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
       await signIn(a);
-      SyncService.debugFirestoreOverride = _NoUploads(fs);
+      SyncService.debugFirestoreOverride = NoUploads(fs);
       await SyncService().syncSplits(a, members: const {});
       expect(subs.get('gym')!.splitWith, isNotEmpty);
       SyncService.debugFirestoreOverride = fs;
       await SyncService().syncSplits(a, members: const {});
       expect(subs.get('gym')!.splitWith, isNull);
       expect((await cloud(a).doc('gym').get()).data()!['splitWith'], isNull);
-    });
-
-    test('choosing to share only splits holds after a decline', () async {
-      // The last share was declined while this device was offline.
-      await cloud(a).doc('gym').set(sub('gym', owner: a).toJson());
-      final chosen = sub(
-        'gym',
-        owner: a,
-        split: half(b, accepted: false),
-        splitMadeVisible: true,
-        updatedAt: DateTime(2026, 12, 9),
-      );
-      await subs.put('gym', chosen);
-      SyncService.debugFirestoreOverride = _NoUploads(fs);
-      await SyncService().pushSubscription(a, chosen, setsVisibility: true);
-      // Another change before it is uploaded.
-      await SyncService().pushSubscription(a, chosen);
-      SyncService.debugFirestoreOverride = fs;
-      await SyncService().drainPendingOps(a);
-      final doc = (await cloud(a).doc('gym').get()).data()!;
-      expect((doc['householdVisible'], doc['splitWith']), (false, null));
-      expect(subs.get('gym')!.householdVisible, isFalse);
-    });
-
-    test('hiding a sub holds against a later decline', () async {
-      // The decline is newer than the choice made offline.
-      await cloud(a).doc('gym').set(
-            sub('gym', owner: a, updatedAt: DateTime(2026, 12, 10)).toJson(),
-          );
-      final chosen = sub(
-        'gym',
-        owner: a,
-        split: half(b, accepted: false),
-        splitMadeVisible: true,
-        updatedAt: DateTime(2026, 12, 9),
-      );
-      await subs.put('gym', chosen);
-      await SyncService().pushSubscription(a, chosen, setsVisibility: true);
-      final doc = (await cloud(a).doc('gym').get()).data()!;
-      expect((doc['householdVisible'], doc['splitWith']), (false, null));
-      expect(
-        Subscription.fromJson(doc).updatedAt!.isAfter(DateTime(2026, 12, 10)),
-        isTrue,
-      );
-      expect(subs.get('gym')!.householdVisible, isFalse);
-    });
-
-    test('hiding a sub holds once the account replaced the local copy',
-        () async {
-      final remote = sub('gym', owner: a, updatedAt: DateTime(2026, 12, 10));
-      await cloud(a).doc('gym').set(remote.toJson());
-      await subs.put('gym', remote);
-      await SyncQueue().enqueuePush(a, 'gym', sharedWithAll: false);
-      await SyncService().drainPendingOps(a);
-      final doc = (await cloud(a).doc('gym').get()).data()!;
-      expect(doc['householdVisible'], isFalse);
-      expect(
-        Subscription.fromJson(doc).updatedAt!.isAfter(DateTime(2026, 12, 10)),
-        isTrue,
-      );
-    });
-
-    test('an old choice to share does not show a sub hidden since', () async {
-      final remote = sub('gym', owner: a, updatedAt: DateTime(2026, 12, 10))
-        ..householdVisible = false;
-      await cloud(a).doc('gym').set(remote.toJson());
-      await subs.put('gym', remote);
-      await SyncQueue().enqueuePush(a, 'gym', sharedWithAll: true);
-      await SyncService().drainPendingOps(a);
-      final doc = (await cloud(a).doc('gym').get()).data()!;
-      expect(doc['householdVisible'], isFalse);
-    });
-
-    test('an offline edit does not show a sub hidden elsewhere', () async {
-      await cloud(a).doc('gym').set(
-            (sub('gym', owner: a)..householdVisible = false).toJson(),
-          );
-      final edited =
-          sub('gym', owner: a, price: 9, updatedAt: DateTime(2026, 12, 9));
-      await subs.put('gym', edited);
-      await SyncService().pushSubscription(a, edited);
-      final doc = (await cloud(a).doc('gym').get()).data()!;
-      expect((doc['price'], doc['householdVisible']), (9, false));
-      expect(subs.get('gym')!.householdVisible, isFalse);
-    });
-
-    test('the last of two sharing choices counts', () async {
-      await cloud(a).doc('gym').set(sub('gym', owner: a).toJson());
-      Subscription chosen({required bool visible, required int day}) =>
-          sub('gym', owner: a, updatedAt: DateTime(2026, 12, day))
-            ..householdVisible = visible;
-      SyncService.debugFirestoreOverride = _NoUploads(fs);
-      final hide = chosen(visible: false, day: 9);
-      final show = chosen(visible: true, day: 10);
-      await subs.put('gym', show);
-      await Future.wait([
-        SyncService().pushSubscription(a, hide, setsVisibility: true),
-        SyncService().pushSubscription(a, show, setsVisibility: true),
-      ]);
-      SyncService.debugFirestoreOverride = fs;
-      await SyncService().drainPendingOps(a);
-      expect(
-        (await cloud(a).doc('gym').get()).data()!['householdVisible'],
-        isTrue,
-      );
-    });
-
-    test('hiding a sub holds when the split partner leaves', () async {
-      await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
-      await signIn(a);
-      await subs.put(
-        'gym',
-        sub(
-          'gym',
-          owner: a,
-          split: half(b),
-          splitMadeVisible: true,
-          updatedAt: DateTime(2026, 12, 9),
-        ),
-      );
-      await SyncQueue().enqueuePush(a, 'gym', sharedWithAll: false);
-      // The third member is still there.
-      await SyncService().syncSplits(a, members: const {'uid-c'});
-      final doc = (await cloud(a).doc('gym').get()).data()!;
-      expect((doc['householdVisible'], doc['splitWith']), (false, null));
     });
 
     test('splits of a disbanded household go once it can be confirmed',
@@ -789,7 +881,7 @@ void main() {
         () => SyncService().splitRetryDelay = const Duration(seconds: 45),
       );
       // Offline for the first try and for the retry after it.
-      SyncService.debugFirestoreOverride = _FailFirstReads(fs, 2);
+      SyncService.debugFirestoreOverride = FailFirstReads(fs, 2);
       await SyncService().syncSplitsIfNotInHousehold(a);
       expect(subs.get('gym')!.splitWith, isNotEmpty);
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -808,7 +900,7 @@ void main() {
         updatedAt: DateTime.now(),
       );
       SyncService.debugFirestoreOverride =
-          _WhileUploading(fs, () => subs.put('gym', edited));
+          WhileUploading(fs, () => subs.put('gym', edited));
       await SyncService().syncSplits(a, members: const {});
       SyncService.debugFirestoreOverride = fs;
       await SyncService().pushSubscription(a, edited);
@@ -816,26 +908,6 @@ void main() {
       expect((doc['price'], doc['splitWith']), (77, null));
       expect(subs.get('gym')!.price, 77);
       expect(subs.get('gym')!.splitWith, isNull);
-    });
-
-    test('an edit keeps that only the split made it visible', () async {
-      await cloud(a).doc('gym').set(
-            sub('gym', owner: a, split: half(b), splitMadeVisible: true)
-                .toJson(),
-          );
-      final edited = sub(
-        'gym',
-        owner: a,
-        price: 120,
-        split: half(b),
-        updatedAt: DateTime(2026, 12, 9),
-      );
-      await subs.put('gym', edited);
-      await SyncService().pushSubscription(a, edited);
-      expect(
-        (await cloud(a).doc('gym').get()).data()!['splitMadeVisible'],
-        isTrue,
-      );
     });
 
     test('ending a split removes the copy and proposal with it', () async {
@@ -860,6 +932,44 @@ void main() {
       expect((entries as List).single['uid'], 'uid-c');
     });
 
+    test('a deleted sub does not go on waiting to be accepted', () async {
+      await cloud(a).doc('gym').set(
+            sub('gym', owner: a, split: half(b, accepted: false))
+                .copyWith(deletedAt: DateTime(2026, 12, 2))
+                .toJson(),
+          );
+      await inbox().set(proposal().toJson());
+      await expectLater(
+        SplitService().acceptSplit(partnerUid: b, proposal: proposal()),
+        throwsA(isA<SplitNotAccepted>()),
+      );
+      // It may be restored.
+      expect((await cloud(a).doc('gym').get()).data()!['splitWith'], isNull);
+      expect((await inbox().get()).exists, isFalse);
+    });
+
+    test('accepting does not undo a price that is still to be uploaded',
+        () async {
+      await cloud(a)
+          .doc('gym')
+          .set(sub('gym', owner: a, split: half(b, accepted: false)).toJson());
+      final edited = sub(
+        'gym',
+        owner: a,
+        price: 120,
+        split: half(b, accepted: false),
+        updatedAt: DateTime(2026, 12, 9),
+      );
+      await inbox().set(proposal().toJson());
+      await SplitService().acceptSplit(partnerUid: b, proposal: proposal());
+      await subs.put('gym', edited);
+      await SyncService().pushSubscription(a, edited);
+      final doc = (await cloud(a).doc('gym').get()).data()!;
+      expect(doc['price'], 120);
+      expect((doc['splitWith'] as List).single['accepted'], isTrue);
+      expect(subs.get('gym')!.splitWith!.single['accepted'], isTrue);
+    });
+
     test('a split the owner ended is no longer offered', () async {
       await cloud(a).doc('gym').set(sub('gym', owner: a).toJson());
       await inbox().set(proposal().toJson());
@@ -867,46 +977,9 @@ void main() {
         SplitService().acceptSplit(partnerUid: b, proposal: proposal()),
         throwsA(isA<SplitNotAccepted>()),
       );
-      await pumpEventQueue();
+      await settle();
       expect((await inbox().get()).exists, isFalse);
       expect(subs.isEmpty, isTrue);
-    });
-
-    test('a private sub is hidden again when the member declines', () async {
-      await signIn(a);
-      await subs.put('gym', sub('gym', owner: a, visible: false));
-      await SplitService()
-          .proposeSplit(ownerUid: a, subId: 'gym', shares: {b: 50});
-      expect(subs.get('gym')!.householdVisible, isTrue);
-
-      await SplitService().rejectSplit(partnerUid: b, proposal: proposal());
-      await pumpEventQueue(times: 50);
-      expect(subs.get('gym')!.householdVisible, isFalse);
-      expect(
-        (await cloud(a).doc('gym').get()).data()!['householdVisible'],
-        isFalse,
-      );
-    });
-
-    test('a sub that was visible before stays visible', () async {
-      await signIn(a);
-      await subs.put('gym', sub('gym', owner: a));
-      await SplitService()
-          .proposeSplit(ownerUid: a, subId: 'gym', shares: {b: 50});
-      await SplitService().removeSplit(ownerUid: a, subId: 'gym');
-      await pumpEventQueue(times: 50);
-      expect(subs.get('gym')!.householdVisible, isTrue);
-      expect(subs.get('gym')!.splitWith, isNull);
-    });
-
-    test('hiding before joining a household also covers the server', () async {
-      await cloud(a).doc('p').set(sub('p', owner: a).toJson());
-      await cloud(a).doc('s').set(sub('s', owner: a, split: half(b)).toJson());
-      await SyncService().confirmOnlySplitsVisible(a);
-      Future<Object?> visible(String id) async =>
-          (await cloud(a).doc(id).get()).data()!['householdVisible'];
-      expect(await visible('p'), isFalse);
-      expect(await visible('s'), isTrue);
     });
 
     test('a restored backup does not revive a split that ended', () {

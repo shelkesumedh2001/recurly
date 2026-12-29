@@ -20,11 +20,11 @@ class PriceChange {
 /// (before 1.1.0), a change made once its trial was over is taken for one of
 /// the recurring price.
 double priceSinceLastChange(Subscription sub) {
-  if (sub.lastPriceChange?['newPrice'] case final num price) {
-    return price.toDouble();
+  final last = sub.lastPriceChange;
+  if (last?['factor'] case final num factor) {
+    return roundMoney((last!['price'] as num) * factor.toDouble());
   }
-  final changedAt =
-      DateTime.tryParse(sub.lastPriceChange?['date'] as String? ?? '');
+  final changedAt = DateTime.tryParse(last?['date'] as String? ?? '');
   final end = sub.trialEndDate;
   if (!sub.isFreeTrial || changedAt == null || end == null) return sub.price;
   return changedAt.isBefore(DateTime(end.year, end.month, end.day))

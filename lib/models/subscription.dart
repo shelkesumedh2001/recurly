@@ -8,6 +8,10 @@ import 'exchange_rate.dart';
 
 part 'subscription.g.dart';
 
+/// A choice of who sees a sub, the whole household or only those it is split
+/// with, and when it was made. See [Subscription.sharingChosenAt].
+typedef SharingChoice = ({bool withAll, DateTime? at});
+
 @HiveType(typeId: 0)
 class Subscription extends HiveObject { // For recently deleted feature
 
@@ -31,7 +35,7 @@ class Subscription extends HiveObject { // For recently deleted feature
     this.priceAfterTrial,
     this.updatedAt,
     this.ownerUid,
-    this.householdVisible = true,
+    bool householdVisible = true,
     this.splitWith,
     this.priceHistory,
     this.customDays,
@@ -39,11 +43,25 @@ class Subscription extends HiveObject { // For recently deleted feature
     this.customCategoryId,
     this.archivedAt,
     this.paymentMethod,
-    this.splitMadeVisible = false,
-  });
+    bool? sharedWithAll,
+    DateTime? sharingChosenAt,
+  })  : sharedWithAll = sharedWithAll ?? householdVisible,
+        sharingChosenAt = _toMilliseconds(
+          sharingChosenAt ??
+              // Hidden before 1.1.0, which didn't record when: it can't have
+              // been later than the last change.
+              (sharedWithAll ?? householdVisible
+                  ? null
+                  : updatedAt ?? createdAt),
+        );
 
   /// Create from JSON (Firebase)
   factory Subscription.fromJson(Map<String, dynamic> json) {
+    final createdAt = DateTime.parse(json['createdAt'] as String);
+    final updatedAt = json['updatedAt'] != null
+        ? DateTime.parse(json['updatedAt'] as String).toLocal()
+        : null;
+    final sharing = _sharingIn(json, changedAt: updatedAt ?? createdAt);
     return Subscription(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -60,7 +78,7 @@ class Subscription extends HiveObject { // For recently deleted feature
       color: json['color'] as String?,
       notes: json['notes'] as String?,
       isArchived: json['isArchived'] as bool? ?? false,
-      createdAt: DateTime.parse(json['createdAt'] as String),
+      createdAt: createdAt,
       sharedWith: (json['sharedWith'] as List<dynamic>?)?.cast<String>(),
       deletedAt: json['deletedAt'] != null
           ? DateTime.parse(json['deletedAt'] as String)
@@ -72,11 +90,8 @@ class Subscription extends HiveObject { // For recently deleted feature
       priceAfterTrial: json['priceAfterTrial'] != null
           ? (json['priceAfterTrial'] as num).toDouble()
           : null,
-      updatedAt: json['updatedAt'] != null
-          ? DateTime.parse(json['updatedAt'] as String).toLocal()
-          : null,
+      updatedAt: updatedAt,
       ownerUid: json['ownerUid'] as String?,
-      householdVisible: json['householdVisible'] as bool? ?? true,
       splitWith: (json['splitWith'] as List<dynamic>?)
           ?.map((e) => Map<String, dynamic>.from(e as Map))
           .toList(),
@@ -88,9 +103,37 @@ class Subscription extends HiveObject { // For recently deleted feature
           ? DateTime.tryParse(json['archivedAt'] as String)
           : null,
       paymentMethod: json['paymentMethod'] as String?,
-      splitMadeVisible: json['splitMadeVisible'] as bool? ?? false,
+      sharedWithAll: sharing.withAll,
+      sharingChosenAt: sharing.at,
     );
   }
+
+  /// The choice of who sees the sub in [json], last changed at [changedAt].
+  static SharingChoice _sharingIn(
+    Map<String, dynamic> json, {
+    required DateTime changedAt,
+  }) {
+    final visible = json['householdVisible'] as bool? ?? true;
+    final withAll = json['sharedWithAll'] as bool?;
+    if (withAll == null) return (withAll: visible, at: null);
+
+    final at = DateTime.tryParse(json['sharingChosenAt'] as String? ?? '');
+    // Versions before 1.1.0 only know the first field and leave the others as
+    // they were. They also write times without a time zone.
+    final lastSavedByOld = !'${json['updatedAt']}'.endsWith('Z');
+    return !visible && (withAll || lastSavedByOld)
+        ? (
+            withAll: false,
+            at: at == null || changedAt.isAfter(at) ? changedAt : at,
+          )
+        : (withAll: withAll, at: at);
+  }
+
+  /// [time] as exact as Hive stores it, so that it still equals the one in the
+  /// account after a restart.
+  static DateTime? _toMilliseconds(DateTime? time) => time == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(time.millisecondsSinceEpoch);
 
   /// Entries without a usable price or date (a damaged backup) are dropped;
   /// they would break every screen that shows price changes.
@@ -165,8 +208,11 @@ class Subscription extends HiveObject { // For recently deleted feature
   @HiveField(18)
   String? ownerUid;
 
+  /// Whether the household can read it: it is shared with everyone, or split
+  /// with someone who has to see it. Follows from the two, and is stored for
+  /// the security rules and versions before 1.1.0.
   @HiveField(19)
-  bool householdVisible;
+  bool get householdVisible => sharedWithAll || isSplit;
 
   @HiveField(20)
   List<Map<String, dynamic>>? splitWith;
@@ -202,13 +248,26 @@ class Subscription extends HiveObject { // For recently deleted feature
   @HiveField(26)
   String? paymentMethod;
 
-  /// The sub was hidden from the household until it was split, so it goes
-  /// back to hidden when the split ends. See [withoutSplit].
-  @HiveField(27)
-  bool splitMadeVisible;
+  // 27 was another way to store this in test versions of 1.1.0.
 
-  /// Whether the household sees it for more than a split.
-  bool get sharedWithAll => householdVisible && !splitMadeVisible;
+  /// The user's choice: the whole household sees it, or only those it is split
+  /// with. It outlasts a split.
+  @HiveField(28)
+  final bool sharedWithAll;
+
+  /// When [sharedWithAll] was chosen; the later choice counts. Null for a sub
+  /// that is shared since before 1.1.0, as any choice made since is later.
+  ///
+  /// Not [updatedAt]: that says when something else was changed, on a device
+  /// which may not have heard of the choice.
+  @HiveField(29)
+  final DateTime? sharingChosenAt;
+
+  SharingChoice get sharing => (withAll: sharedWithAll, at: sharingChosenAt);
+
+  /// Whether the owner splits it with someone, also while that waits to be
+  /// accepted.
+  bool get isSplit => splitWith?.isNotEmpty ?? false;
 
   /// Whether this subscription has any recorded price changes
   bool get hasPriceHistory => priceHistory != null && priceHistory!.isNotEmpty;
@@ -357,7 +416,8 @@ class Subscription extends HiveObject { // For recently deleted feature
       'customCategoryId': customCategoryId,
       'archivedAt': archivedAt?.toIso8601String(),
       'paymentMethod': paymentMethod,
-      'splitMadeVisible': splitMadeVisible,
+      'sharedWithAll': sharedWithAll,
+      'sharingChosenAt': sharingChosenAt?.toUtc().toIso8601String(),
     };
   }
 
@@ -386,7 +446,6 @@ class Subscription extends HiveObject { // For recently deleted feature
     bool clearPriceAfterTrial = false,
     DateTime? updatedAt,
     String? ownerUid,
-    bool? householdVisible,
     List<Map<String, dynamic>>? splitWith,
     bool clearSplitWith = false,
     List<Map<String, dynamic>>? priceHistory,
@@ -401,7 +460,7 @@ class Subscription extends HiveObject { // For recently deleted feature
     bool clearArchivedAt = false,
     String? paymentMethod,
     bool clearPaymentMethod = false,
-    bool? splitMadeVisible,
+    SharingChoice? sharing,
   }) {
     return Subscription(
       id: id ?? this.id,
@@ -425,7 +484,6 @@ class Subscription extends HiveObject { // For recently deleted feature
           : (priceAfterTrial ?? this.priceAfterTrial),
       updatedAt: updatedAt ?? this.updatedAt,
       ownerUid: ownerUid ?? this.ownerUid,
-      householdVisible: householdVisible ?? this.householdVisible,
       splitWith: clearSplitWith ? null : (splitWith ?? this.splitWith),
       priceHistory: clearPriceHistory ? null : (priceHistory ?? this.priceHistory),
       customDays: clearCustomDays ? null : (customDays ?? this.customDays),
@@ -436,16 +494,16 @@ class Subscription extends HiveObject { // For recently deleted feature
       archivedAt: clearArchivedAt ? null : (archivedAt ?? this.archivedAt),
       paymentMethod:
           clearPaymentMethod ? null : (paymentMethod ?? this.paymentMethod),
-      splitMadeVisible: splitMadeVisible ?? this.splitMadeVisible,
+      sharedWithAll: (sharing ?? this.sharing).withAll,
+      sharingChosenAt: (sharing ?? this.sharing).at,
     );
   }
 
-  /// This sub once nobody shares it any more.
-  Subscription withoutSplit({required DateTime updatedAt}) => copyWith(
-        clearSplitWith: true,
-        householdVisible: householdVisible && !splitMadeVisible,
-        splitMadeVisible: false,
-        updatedAt: updatedAt,
+  /// This sub, split and shown to the household the way [current] is now.
+  Subscription sharedLike(Subscription current) => copyWith(
+        splitWith: current.splitWith,
+        clearSplitWith: !current.isSplit,
+        sharing: current.sharing,
       );
 
   /// Days until trial ends (for free trials)
