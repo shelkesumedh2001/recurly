@@ -32,7 +32,9 @@ class DisplayCurrencyNotifier extends StateNotifier<String> {
   DisplayCurrencyNotifier(this._ref) : super(_savedCurrency()) {
     final detected = _detect();
     if (detected != null) {
-      _noteBudgetCurrency();
+      // Version 1.0.8 worked it out the same way at every start, without
+      // saving it: this is what the limits were last shown in.
+      _noteBudgetCurrency(detected);
       state = detected;
       // Not while providers are being built.
       Future.microtask(() => _persist(detected, chosen: false));
@@ -71,13 +73,13 @@ class DisplayCurrencyNotifier extends StateNotifier<String> {
     }
   }
 
-  /// Budget limits from before they had a currency were typed in the display
-  /// currency: note it on them before that changes.
-  void _noteBudgetCurrency() {
+  /// Budget limits from before they had a currency are in the one they were
+  /// shown in: note it on them before that changes.
+  void _noteBudgetCurrency(String shownIn) {
     try {
       final budget = BudgetService().getSettings();
       if (budget.currency == null && budget.hasAnyLimit) {
-        BudgetService().saveSettings(budget.copyWith(currency: state));
+        BudgetService().saveSettings(budget.copyWith(currency: shownIn));
       }
     } catch (e) {
       debugPrint('Budget currency not noted: $e');
@@ -89,14 +91,14 @@ class DisplayCurrencyNotifier extends StateNotifier<String> {
   void detectFromSubscriptions() {
     final detected = _detect();
     if (detected == null) return;
-    _noteBudgetCurrency();
+    _noteBudgetCurrency(state);
     state = detected;
     _persist(detected, chosen: false);
   }
 
   /// The user picked [currency].
   void setCurrency(String currency) {
-    _noteBudgetCurrency();
+    _noteBudgetCurrency(state);
     state = currency;
     _persist(currency, chosen: true);
   }

@@ -245,16 +245,21 @@ void main() {
       expect((saved.currency, saved.overallMonthlyBudget), ('USD', 100));
     });
 
-    test('limits from before 1.1.0 keep the currency they were typed in',
+    test('limits from before 1.1.0 keep the currency they were shown in',
         () async {
       await PreferencesService()
-          .updatePreferences(AppPreferences(displayCurrency: 'EUR'));
+          .updatePreferences(AppPreferences(displayCurrency: 'USD'));
       await BudgetService()
-          .saveSettings(BudgetSettings(overallMonthlyBudget: 100));
+          .saveSettings(BudgetSettings(overallMonthlyBudget: 5000));
       await DatabaseService().addSubscription(sub('a', currency: 'INR'));
-      // The display currency follows the subscriptions first.
-      expect(container().read(displayCurrencyProvider), 'INR');
-      expect(BudgetService().getSettings().currency, 'EUR');
+      // Version 1.0.8 followed the subscriptions without saving it.
+      final c = container();
+      // The app asks for the currency before anything reads the budget.
+      expect(c.read(displayCurrencyProvider), 'INR');
+      c.listen(displayBudgetProvider, (_, __) {});
+      await c.read(exchangeRatesProvider.future);
+      expect(limit(c), 5000);
+      expect(BudgetService().getSettings().currency, 'INR');
       await pumpEventQueue();
     });
   });
