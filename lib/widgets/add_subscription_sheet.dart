@@ -22,6 +22,7 @@ import '../providers/subscription_providers.dart';
 import '../providers/template_providers.dart';
 import '../theme/app_tokens.dart';
 import '../utils/adaptive.dart';
+import '../utils/amount_input.dart';
 import '../utils/billing_cycle.dart';
 import '../utils/card_dates.dart';
 import '../utils/constants.dart';
@@ -373,9 +374,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                           prefixText: '${CurrencyInfo.getSymbol(_selectedCurrency!)} ',
                         ),
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
-                        ],
+                        inputFormatters: const [AmountInputFormatter()],
                         validator: (value) {
                           // During a free trial, the trial price can be 0 / blank
                           // since the recurring amount lives in priceAfterTrial.
@@ -1259,9 +1258,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                 helperText: 'The price you\'ll pay after the trial ends',
               ),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
-              ],
+              inputFormatters: const [AmountInputFormatter()],
               validator: (value) {
                 if (!_isFreeTrial) return null;
                 if (value == null || value.trim().isEmpty) {
