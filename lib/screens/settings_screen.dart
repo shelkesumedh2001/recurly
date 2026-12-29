@@ -95,7 +95,7 @@ class SettingsScreen extends ConsumerWidget {
                 icon: Icons.apps_rounded,
                 title: 'App icon',
                 subtitle:
-                    ref.watch(appIconProvider).value?.label ?? 'Choose an icon',
+                    ref.watch(appIconProvider).valueOrNull?.label ?? 'Choose an icon',
                 onTap: () => showAppIconPicker(context),
               ),
             SettingsTile(
