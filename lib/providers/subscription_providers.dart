@@ -43,7 +43,12 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     SyncService().remoteDataChangeTicker.addListener(_onRemoteTick);
     SyncService().splitCopiesChanged.addListener(_onSplitCopiesChanged);
     // What bills next, and which trials have ended, changes with the date.
-    _ref.listen(todayProvider, (_, __) => resort());
+    // Reminders are only set for the next few bills, so they move along too,
+    // for an app that is never closed.
+    _ref.listen(todayProvider, (_, __) {
+      resort();
+      rebuildReminders();
+    });
   }
 
   /// Split copies follow the owner's doc (bill date, archive, delete), so
@@ -82,9 +87,9 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     rebuildReminders();
   }
 
-  /// Bring all reminders in line with the data another device or the first
-  /// sync after signing in just changed. Waits a moment, as changes arrive in
-  /// bursts.
+  /// Bring all reminders in line with a new day, or with the data another
+  /// device or the first sync after signing in just changed. Waits a moment,
+  /// as changes arrive in bursts.
   void rebuildReminders() {
     _reminderRebuild?.cancel();
     _reminderRebuild = Timer(const Duration(seconds: 1), () async {

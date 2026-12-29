@@ -13,8 +13,8 @@ import 'package:monthglass/services/notification_service.dart';
 
 /// The app's list with fixed contents, without a database.
 class _Subs extends SubscriptionNotifier {
-  _Subs(Ref ref, List<Subscription> subs)
-      : super(DatabaseService(), NotificationService(), ref) {
+  _Subs(Ref ref, List<Subscription> subs, {NotificationService? reminders})
+      : super(DatabaseService(), reminders ?? NotificationService(), ref) {
     state = AsyncValue.data(subs);
   }
 
@@ -125,4 +125,34 @@ void main() {
       expect(container.read(expiredTrialsProvider).single.name, 'Trial');
     });
   });
+
+  testWidgets('reminders move along with the day', (tester) async {
+    final reminders = _Reminders();
+    final container = ProviderContainer(
+      overrides: [
+        currentFirebaseUserProvider.overrideWithValue(null),
+        homeSortModeProvider.overrideWithValue(HomeSortMode.date),
+        subscriptionProvider.overrideWith(
+          (ref) => _Subs(ref, const [], reminders: reminders),
+        ),
+      ],
+    )..read(subscriptionProvider);
+    await tester.pump(const Duration(seconds: 2));
+    expect(reminders.rebuilt, 0);
+
+    container.read(todayProvider.notifier).state = DateTime(2026, 8, 6);
+    await tester.pump(const Duration(seconds: 2));
+    expect(reminders.rebuilt, 1);
+    container.dispose();
+  });
+}
+
+class _Reminders implements NotificationService {
+  int rebuilt = 0;
+
+  @override
+  Future<void> rescheduleAllNotifications() async => rebuilt++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
