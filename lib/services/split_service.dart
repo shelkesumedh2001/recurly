@@ -219,6 +219,16 @@ class SplitService {
           for (final e in entries)
             if (e['uid'] == partnerUid) {...e, 'accepted': true} else e,
         ];
+        final here = (await tx.get(copyRef)).data();
+        if (here != null &&
+            (here['ownerUid'] == null || here['ownerUid'] == partnerUid)) {
+          // From a backup of the owner that was restored into this account.
+          throw SplitNotAccepted(
+            'You have your own ${sub.name} from a restored backup. Delete it '
+            'permanently, then accept.',
+          );
+        }
+
         // My copy of the owner's sub at my share: the same derivation the
         // household listener uses to keep it in sync (split_copies.dart).
         final copy = partnerCopyFor(
@@ -230,7 +240,7 @@ class SplitService {
           // updatedAt so the owner's listener picks up the change.
           ..update(ownerSubRef, {
             'splitWith': splitWith,
-            'updatedAt': justAfterDoc(data!).toUtc().toIso8601String(),
+            'updatedAt': justAfterInDoc(data!),
           })
           ..set(proposalRef, {'accepted': true}, SetOptions(merge: true))
           ..set(copyRef, copy.toJson());
@@ -238,7 +248,7 @@ class SplitService {
       });
     } on FirebaseException catch (e) {
       // The owner's sub is gone, or not shared with me any more.
-      if (e.code != 'permission-denied') rethrow;
+      if (e.code != 'permission-denied' || e is WriteRefused) rethrow;
       await _timed(proposalRef.delete());
       throw ended;
     }
@@ -258,7 +268,8 @@ class SplitService {
     await AccountLedger().addSynced(partnerUid, [copy.id]);
   }
 
-  /// Reject a split proposal
+  /// Reject a split proposal. Throws [SplitNotAccepted] when the owner offers
+  /// other terms by now: those are to be answered on their own.
   Future<void> rejectSplit({
     required String partnerUid,
     required SplitProposal proposal,
@@ -267,6 +278,7 @@ class SplitService {
       partnerUid,
       ownerUid: proposal.ownerUid,
       subId: proposal.subId,
+      shown: proposal,
     );
   }
 
@@ -288,11 +300,13 @@ class SplitService {
     }
   }
 
-  /// Take [partnerUid] off the owner's split, and drop the proposal.
+  /// Take [partnerUid] off the owner's split, and drop the proposal; only if
+  /// that is still the one in [shown], when given.
   Future<void> _leaveSplit(
     String partnerUid, {
     required String ownerUid,
     required String subId,
+    SplitProposal? shown,
   }) async {
     final users = _firestore.collection('users');
     final proposalRef =
@@ -302,12 +316,20 @@ class SplitService {
 
     try {
       await _answer((tx) async {
+        final offered =
+            shown == null ? null : (await tx.get(proposalRef)).data();
+        if (offered != null &&
+            !SplitProposal.fromJson(offered).sameTermsAs(shown!)) {
+          throw SplitNotAccepted(
+            '${shown.subscriptionName} changed. Check the new terms first.',
+          );
+        }
         final data = (await tx.get(ownerSubRef)).data();
         if (data != null) _takeOff(tx, ownerSubRef, data, partnerUid);
         tx.delete(proposalRef);
       });
     } on FirebaseException catch (e) {
-      if (e.code != 'permission-denied') rethrow;
+      if (e.code != 'permission-denied' || e is WriteRefused) rethrow;
       // The owner deleted the sub or stopped sharing it: nothing to leave.
       await _timed(proposalRef.delete());
     }
@@ -329,7 +351,7 @@ class SplitService {
     tx.update(ref, {
       'splitWith': after.isEmpty ? FieldValue.delete() : after,
       // For the owner's other versions of it to be older.
-      'updatedAt': justAfterDoc(data).toUtc().toIso8601String(),
+      'updatedAt': justAfterInDoc(data),
     });
   }
 

@@ -59,6 +59,14 @@ void main() {
 
   test('gives up when it keeps being refused', () async {
     expect(await run(List.filled(9, refused, growable: true)), (refused, 5));
+    await expectLater(
+      atomically(
+        _Refusing(FakeFirebaseFirestore(), List.filled(9, refused, growable: true)),
+        (tx) async {},
+        limit: const Duration(seconds: 1),
+      ),
+      throwsA(isA<WriteRefused>()),
+    );
   });
 
   test('takes a refused read for an answer', () async {

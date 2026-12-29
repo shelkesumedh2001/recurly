@@ -334,6 +334,50 @@ class _DroppedTransaction extends Fake implements Transaction {
   Transaction delete(DocumentReference<Object?> documentReference) => _drop();
 }
 
+/// [_real], where every write is refused once the reads went through.
+class RefusesWrites extends NoUploads {
+  RefusesWrites(super.real);
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async {
+    await transactionHandler(_ReadOnly());
+    throw FirebaseException(
+      plugin: 'cloud_firestore',
+      code: 'permission-denied',
+    );
+  }
+}
+
+class _ReadOnly extends Fake implements Transaction {
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> documentReference,
+  ) =>
+      documentReference.get();
+
+  @override
+  Transaction delete(DocumentReference<Object?> documentReference) => this;
+
+  @override
+  Transaction update(
+    DocumentReference<Object?> documentReference,
+    Map<Object, Object?> data,
+  ) =>
+      this;
+
+  @override
+  Transaction set<T>(
+    DocumentReference<T> documentReference,
+    T data, [
+    SetOptions? options,
+  ]) =>
+      this;
+}
+
 /// A box in memory: writing it takes no real time, so [settle] waits for it.
 Future<Box<T>> memoryBox<T>(String name) =>
     Hive.openBox<T>(name, bytes: Uint8List(0));

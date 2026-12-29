@@ -18,6 +18,17 @@ DateTime justAfterDoc(Map<String, dynamic> data) {
   return DateTime.now();
 }
 
+/// [justAfterDoc] as the document has its times. Versions before 1.1.0 write
+/// theirs without a time zone, and would take the same moment in UTC for an
+/// earlier or later one than their own.
+String justAfterInDoc(Map<String, dynamic> data) {
+  final time = justAfterDoc(data);
+  final written = data['updatedAt'] ?? data['createdAt'];
+  final withoutZone =
+      written is String && DateTime.tryParse(written)?.isUtc == false;
+  return (withoutZone ? time : time.toUtc()).toIso8601String();
+}
+
 /// The time for something the user does now ([now], if they did it a moment
 /// ago), on top of what they did at [previous].
 ///

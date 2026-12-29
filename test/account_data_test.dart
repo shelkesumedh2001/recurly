@@ -709,6 +709,67 @@ void main() {
       });
     });
 
+    test("accepting doesn't replace an own sub with the same id", () async {
+      await cloud(a)
+          .doc('gym')
+          .set(sub('gym', owner: a, split: half(b, accepted: false)).toJson());
+      await cloud(b).doc('gym').set(sub('gym', owner: b, price: 70).toJson());
+      await inbox().set(proposal().toJson());
+      await expectLater(
+        SplitService().acceptSplit(partnerUid: b, proposal: proposal()),
+        throwsA(isA<SplitNotAccepted>()),
+      );
+      expect((await cloud(b).doc('gym').get()).data()!['price'], 70);
+      expect((await inbox().get()).exists, isTrue);
+    });
+
+    test('an answer that keeps being refused leaves the request', () async {
+      await cloud(a)
+          .doc('gym')
+          .set(sub('gym', owner: a, split: half(b, accepted: false)).toJson());
+      await inbox().set(proposal().toJson());
+      SplitService.debugFirestoreOverride = RefusesWrites(fs);
+      await expectLater(
+        SplitService().acceptSplit(partnerUid: b, proposal: proposal()),
+        throwsA(isA<FirebaseException>()),
+      );
+      await expectLater(
+        SplitService().rejectSplit(partnerUid: b, proposal: proposal()),
+        throwsA(isA<FirebaseException>()),
+      );
+      expect((await inbox().get()).exists, isTrue);
+    });
+
+    test('declining does not decline a new offer', () async {
+      await cloud(a)
+          .doc('gym')
+          .set(sub('gym', owner: a, split: half(b, accepted: false)).toJson());
+      await inbox()
+          .set({...proposal().toJson(), 'partnerSharePercent': 20.0});
+      await expectLater(
+        SplitService().rejectSplit(partnerUid: b, proposal: proposal()),
+        throwsA(isA<SplitNotAccepted>()),
+      );
+      expect((await inbox().get()).exists, isTrue);
+      expect(
+        (await cloud(a).doc('gym').get()).data()!['splitWith'],
+        hasLength(1),
+      );
+    });
+
+    test("an answer keeps the time format of an older owner's app", () async {
+      await cloud(a).doc('gym').set({
+        ...sub('gym', owner: a, split: half(b, accepted: false)).toJson(),
+        'updatedAt': '2026-12-01T10:00:00.000',
+      });
+      await inbox().set(proposal().toJson());
+      await SplitService().acceptSplit(partnerUid: b, proposal: proposal());
+      expect(
+        (await cloud(a).doc('gym').get()).data()!['updatedAt'],
+        '2026-12-01T10:00:00.001',
+      );
+    });
+
     test('a price changed since then has to be accepted again', () async {
       await cloud(a).doc('gym').set(
             sub('gym', owner: a, price: 300, split: half(b, accepted: false))
