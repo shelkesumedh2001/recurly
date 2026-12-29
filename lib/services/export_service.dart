@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:clock/clock.dart';
 import 'package:csv/csv.dart';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
@@ -13,6 +14,7 @@ import '../models/custom_category.dart';
 import '../models/enums.dart';
 import '../models/exchange_rate.dart';
 import '../models/subscription.dart';
+import '../utils/billing_cycle.dart';
 import '../utils/money.dart';
 import '../utils/money_sum.dart';
 import '../utils/payment_methods.dart';
@@ -358,22 +360,18 @@ class ExportService {
     return pdf;
   }
 
-  /// Get subscriptions renewing in the next N days
+  /// Every renewal in the next [days] days, with the days until it
   List<MapEntry<Subscription, int>> _getUpcomingRenewals(
     List<Subscription> subscriptions,
     int days,
   ) {
-    final upcoming = <MapEntry<Subscription, int>>[];
-
-    for (final sub in subscriptions) {
-      final daysUntil = sub.daysUntilRenewal;
-      if (daysUntil >= 0 && daysUntil <= days) {
-        upcoming.add(MapEntry(sub, daysUntil));
-      }
-    }
-
-    upcoming.sort((a, b) => a.value.compareTo(b.value));
-    return upcoming;
+    final now = clock.now();
+    final end = DateTime(now.year, now.month, now.day + days);
+    return [
+      for (final sub in subscriptions)
+        for (final bill in sub.upcomingRenewals(end))
+          MapEntry(sub, calendarDaysBetween(now, bill)),
+    ]..sort((a, b) => a.value.compareTo(b.value));
   }
 
   /// Get breakdown by billing cycle

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthglass/models/custom_category.dart';
 import 'package:monthglass/models/enums.dart';
@@ -66,6 +67,31 @@ void main() {
         firstBillDate: DateTime(2026, 1, 5),
         createdAt: DateTime(2026),
       );
+
+  test('a report lists every renewal of the next 30 days', () async {
+    final weekly = sub('Gym', 7, 'USD').copyWith(
+      billingCycle: BillingCycle.weekly,
+      firstBillDate: DateTime(2026, 6, 1),
+    );
+    final text = await withClock(
+      Clock.fixed(DateTime(2026, 6, 10, 12)),
+      () => drawing(
+        ExportService().buildPdfReport(
+          [weekly],
+          totalMonthlySpend: 30,
+          categorySpend: {
+            UnifiedCategory.fromEnum(SubscriptionCategory.entertainment): 30,
+          },
+          displayCurrency: 'USD',
+          currencyService: CurrencyService(),
+        ),
+      ),
+    );
+    for (final days in [5, 12, 19, 26]) {
+      expect(text, contains(RegExp('\\($days\\)')), reason: 'in $days days');
+    }
+    expect(text, isNot(contains('(33)')));
+  });
 
   group('without an exchange rate', () {
     final subs = [sub('Netflix', 20, 'USD'), sub('Hotstar', 1000, 'INR')];
