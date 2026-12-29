@@ -23,6 +23,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
   int _selectedIndex = 0;
 
   // Navigation screens
+  // Keeps the pages as they are when the phone is turned or unfolded and the
+  // frame around them changes: an open search, a chosen tab, what is typed.
+  final _pagesKey = GlobalKey();
+
   static const List<Widget> _screens = [
     HomeScreen(),
     AnalyticsScreen(),
@@ -106,6 +110,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     // IndexedStack keeps every tab alive: switching is instant and
     // scroll position / search state survive the round trip.
     final body = IndexedStack(
+      key: _pagesKey,
       index: _selectedIndex,
       children: _screens,
     );

@@ -267,6 +267,32 @@ void main() {
     expect(page.padding.left, 0);
   });
 
+  testWidgets('turning the phone keeps the pages as they are',
+      (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 900);
+    addTearDown(tester.view.reset);
+    await setOnboardingComplete(tester, true);
+    await tester.pumpWidget(bootApp());
+    await tester.pump();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'Net');
+    await tester.pump();
+    final home = tester.state(find.byType(HomeScreen));
+
+    for (final size in const [Size(900, 400), Size(400, 900)]) {
+      tester.view.physicalSize = size;
+      await tester.pump();
+      expect(
+        find.byType(NavigationRail),
+        size.width > size.height ? findsOneWidget : findsNothing,
+      );
+      expect(tester.state(find.byType(HomeScreen)), same(home));
+      expect(find.widgetWithText(TextField, 'Net'), findsOneWidget);
+    }
+  });
+
   testWidgets('the add button stays off the app bar above the keyboard',
       (WidgetTester tester) async {
     tester.view.devicePixelRatio = 1;

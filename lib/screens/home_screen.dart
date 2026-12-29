@@ -901,10 +901,12 @@ class _FeatureHint extends StatelessWidget {
           color: theme.colorScheme.primary.withValues(alpha: 0.65),
         ),
         const SizedBox(width: 10),
-        Text(
-          text,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+        Flexible(
+          child: Text(
+            text,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+            ),
           ),
         ),
       ],
