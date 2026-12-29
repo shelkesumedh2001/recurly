@@ -157,9 +157,13 @@ Subscription? partnerCopyFor(
     priceHistory: ownerSub.priceHistory
         ?.map(
           (e) => {
-            ...e,
+            for (final MapEntry(:key, :value) in e.entries)
+              if (key != 'newPrice') key: value,
             'price': (e['price'] as num) * share,
-            if (e['newPrice'] case final num price) 'newPrice': price * share,
+            // Under a name of its own: version 1.0.8 leaves a newPrice in the
+            // copies it makes at the full price.
+            if (e['newShare'] ?? e['newPrice'] case final num price)
+              'newShare': price * share,
           },
         )
         .toList(),

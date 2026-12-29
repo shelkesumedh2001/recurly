@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/services/account_ledger.dart';
 import 'package:monthglass/utils/price_change.dart';
 import 'package:monthglass/utils/split_copies.dart';
+
+import 'helpers/fakes.dart';
 
 /// Household splits and members' copies. Expected values are
 /// hand-calculated.
@@ -380,14 +383,32 @@ void main() {
     expect(priceSinceLastChange(sub), 500.5);
   });
 
-  test('the first price of something free is kept, also for a member', () {
+  test('the first price of something free is kept, also for a member', () async {
+    final box = await memoryBox<dynamic>('ledger');
+    AccountLedger().debugSetBox(box);
+    addTearDown(() => AccountLedger().debugSetBox(null));
+    await AccountLedger().setDataOwner(a);
     final own = _sub('gym', 9, splitWith: _split(b, 50)).copyWith(
       priceHistory: [
         {'price': 0.0, 'newPrice': 1.0, 'date': '2026-12-01'},
       ],
     );
     expect(priceSinceLastChange(own), 1);
+    // Nor does it need to be split.
+    expect(
+      priceSinceLastChange(
+        own.copyWith(ownerUid: a, clearSplitWith: true),
+      ),
+      1,
+    );
+    await AccountLedger().setDataOwner(b);
     final copy = partnerCopyFor(own, ownerUid: a, myUid: b)!;
     expect(priceSinceLastChange(copy), 0.5);
+
+    // As version 1.0.8 makes it: only the old price at the share.
+    final older = copy.copyWith(price: 4.5, priceHistory: own.priceHistory);
+    expect(priceSinceLastChange(older), 4.5);
+    await AccountLedger().setDataOwner(null);
+    expect(priceSinceLastChange(older), 4.5);
   });
 }

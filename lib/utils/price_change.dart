@@ -1,5 +1,6 @@
 import '../models/exchange_rate.dart';
 import '../models/subscription.dart';
+import '../services/account_ledger.dart';
 import '../services/currency_service.dart';
 import 'money.dart';
 
@@ -29,7 +30,15 @@ double priceSinceLastChange(Subscription sub) {
     return double.parse(price.toStringAsFixed(6));
   }
   // It was free before.
-  if (last?['newPrice'] case final num price) return price.toDouble();
+  if (last?['newShare'] case final num price) return price.toDouble();
+  // In a member's copy made by version 1.0.8 this is the full price.
+  final me = AccountLedger().dataOwner;
+  final isCopy = sub.ownerUid != null &&
+      // Not known before the first sign-in with version 1.1.0.
+      (me == null ? !sub.isSplit : sub.ownerUid != me);
+  if (last?['newPrice'] case final num price when !isCopy) {
+    return price.toDouble();
+  }
   final changedAt = DateTime.tryParse(last?['date'] as String? ?? '');
   final end = sub.trialEndDate;
   if (!sub.isFreeTrial || changedAt == null || end == null) return sub.price;
