@@ -76,7 +76,7 @@ class _RecentlyDeletedScreenState extends ConsumerState<RecentlyDeletedScreen> {
               margin: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: theme.colorScheme.errorContainer.withValues(alpha: 0.3),
+                color: theme.colorScheme.errorContainer,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: theme.colorScheme.error.withValues(alpha: 0.2),

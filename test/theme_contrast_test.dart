@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthglass/models/theme_preferences.dart';
+import 'package:monthglass/providers/currency_providers.dart';
 import 'package:monthglass/services/theme_service.dart';
 import 'package:monthglass/theme/app_tokens.dart';
 import 'package:monthglass/theme/theme_presets.dart';
+import 'package:monthglass/widgets/rates_warning.dart';
 
 /// Colours that are used as text must be readable where they are used.
 void main() {
@@ -96,6 +99,39 @@ void main() {
         contrastRatio(p.accentColor, tinted(p.accentColor, p.cardColor, 0.2)),
         greaterThanOrEqualTo(4.5),
         reason: '${p.id} selected tab',
+      );
+    }
+  });
+
+  testWidgets('the warning about missing rates is readable in every theme',
+      (tester) async {
+    for (final p in ThemePresets.all) {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: ValueKey(p.id),
+          overrides: [conversionUnavailableProvider.overrideWithValue(true)],
+          child: MaterialApp(
+            theme: themeOf(p),
+            home: const Scaffold(body: RatesUnavailableWarning()),
+          ),
+        ),
+      );
+      final text = find.textContaining('Rates unavailable');
+      final box = tester
+          .widget<Material>(
+            find.ancestor(of: text, matching: find.byType(Material)).first,
+          )
+          .color!;
+      final behind = Color.alphaBlend(box, p.backgroundColor);
+      expect(
+        contrastRatio(tester.widget<Text>(text).style!.color!, behind),
+        greaterThanOrEqualTo(4.5),
+        reason: p.id,
+      );
+      expect(
+        contrastRatio(tester.widget<Icon>(find.byType(Icon)).color!, behind),
+        greaterThanOrEqualTo(3),
+        reason: '${p.id} icon',
       );
     }
   });

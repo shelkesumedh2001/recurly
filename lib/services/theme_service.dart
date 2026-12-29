@@ -344,7 +344,8 @@ class ThemeService {
       error: preset.expenseColor,
       onError: Colors.white,
       errorContainer: preset.expenseColor.withValues(alpha: 0.2),
-      onErrorContainer: preset.expenseColor,
+      // Not the red itself: on its own tint it can hardly be read.
+      onErrorContainer: preset.textColor,
       surface: preset.backgroundColor,
       onSurface: preset.textColor,
       surfaceContainerHighest: preset.cardColor.withValues(alpha: 0.8),
