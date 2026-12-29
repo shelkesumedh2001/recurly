@@ -20,7 +20,7 @@ class MoneySum {
           if (roundMoney(value) > 0) key: roundMoney(value),
       };
 
-  /// As one text, like "\$20.00 + ₹1,000.00", with [currency] first. Nothing
+  /// As one text, like "\$20.00 + 1,000.00 INR", with [currency] first. Nothing
   /// at all is zero in [currency].
   String format(
     String Function(double amount, String currency) format, {

@@ -7,6 +7,7 @@ import 'package:home_widget/home_widget.dart';
 
 import '../models/subscription.dart';
 import '../services/currency_service.dart';
+import '../utils/money.dart';
 import '../utils/split_copies.dart';
 import '../utils/widget_schedule.dart';
 import 'custom_category_service.dart';
@@ -80,7 +81,9 @@ class HomeWidgetService {
           to: currency,
           rates: rates,
         ),
-        format: currencyService.formatAmount,
+        format: (amount, from) => from == currency
+            ? currencyService.formatAmount(amount, from)
+            : formatWithCode(amount, from),
         iconOf: _iconOf,
         light: palette(Brightness.light),
         dark: palette(Brightness.dark),

@@ -77,11 +77,6 @@ class ExportService {
     return formatMoney(amount, symbol);
   }
 
-  /// [amount] with the code of its currency, for one that stays unconverted
-  /// among converted ones: many currencies are written with a \$.
-  String _withCode(double amount, String currency) =>
-      '${formatMoney(amount, '', currencyCode: currency)} $currency';
-
   /// Export subscriptions to CSV and share
   Future<void> exportToCsv(
     List<Subscription> subscriptions, {
@@ -296,7 +291,7 @@ class ExportService {
           _buildPdfHeader(
             converted
                 ? _formatPdfAmount(totalMonthlySpend, displayCurrency)
-                : monthly.format(_withCode, currency: displayCurrency),
+                : monthly.format(formatWithCode, currency: displayCurrency),
             subscriptions.length,
           ),
           pw.SizedBox(height: 24),
@@ -424,7 +419,7 @@ class ExportService {
     String inTotal(double amount, String currency) =>
         currency == displayCurrency
             ? formatMoney(amount, symbol)
-            : _withCode(amount, currency);
+            : formatWithCode(amount, currency);
 
     // Header row
     rows.add([
@@ -481,7 +476,7 @@ class ExportService {
         if (monthly.currency == displayCurrency)
           roundCents(monthly.amount).toStringAsFixed(2)
         else
-          _withCode(monthly.amount, monthly.currency),
+          formatWithCode(monthly.amount, monthly.currency),
         nameOf(sub),
         DateFormat('yyyy-MM-dd').format(sub.nextBillDate),
         sub.daysUntilRenewal,
@@ -695,7 +690,7 @@ class ExportService {
                   _buildTableCell(
                   price.currency == displayCurrency
                       ? _formatPdfAmount(price.amount, displayCurrency)
-                      : _withCode(price.amount, price.currency),
+                      : formatWithCode(price.amount, price.currency),
                 ),
                   _buildTableCell(daysText),
                 ],
@@ -770,7 +765,7 @@ class ExportService {
                     '${entry.value.totalMonthly.format(
                       (amount, currency) => currency == displayCurrency
                           ? _formatPdfAmount(amount, currency)
-                          : _withCode(amount, currency),
+                          : formatWithCode(amount, currency),
                       currency: displayCurrency,
                     )}/mo',
                     style: const pw.TextStyle(
@@ -829,12 +824,16 @@ class ExportService {
               children: [
                 pw.SizedBox(
                   width: 100,
-                  child: drawn[(entry.key.name, _categoryWidth)] ??
-                      pw.Text(
-                        entry.key.name,
-                        maxLines: 4,
-                        style: const pw.TextStyle(fontSize: 11),
-                      ),
+                  // Aligned, a picture takes all of the width as well.
+                  child: pw.Align(
+                    alignment: pw.Alignment.centerLeft,
+                    child: drawn[(entry.key.name, _categoryWidth)] ??
+                        pw.Text(
+                          entry.key.name,
+                          maxLines: 4,
+                          style: const pw.TextStyle(fontSize: 11),
+                        ),
+                  ),
                 ),
                 pw.Expanded(
                   child: pw.LayoutBuilder(
@@ -950,7 +949,7 @@ class ExportService {
                 _buildTableCell(
                   price.currency == displayCurrency
                       ? _formatPdfAmount(price.amount, displayCurrency)
-                      : _withCode(price.amount, price.currency),
+                      : formatWithCode(price.amount, price.currency),
                 ),
                 _buildTableCell(sub.billingCycle.displayName),
                 _buildTableCell(

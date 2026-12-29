@@ -157,18 +157,20 @@ void main() {
   });
 
   test("a category's bar is as long as its share", () async {
+    final drawn = UnifiedCategory.fromCustom(
+      CustomCategory(id: 'c', name: '映画', icon: '📦'),
+    );
     final report = ExportService().buildPdfReport(
       const [],
       totalMonthlySpend: 10,
       categorySpend: {
-        for (final (category, amount) in [
-          (SubscriptionCategory.entertainment, 7.5),
-          (SubscriptionCategory.finance, 2.5),
-        ])
-          UnifiedCategory.fromEnum(category): amount,
+        UnifiedCategory.fromEnum(SubscriptionCategory.entertainment): 7.5,
+        drawn: 2.5,
       },
       displayCurrency: 'USD',
       currencyService: CurrencyService(),
+      drawn: await ExportService()
+          .drawUnsupported(names: const [], categories: [drawn.name]),
     );
     final page = await drawing(report);
 
@@ -184,6 +186,7 @@ void main() {
     final full = widths('0.93333 0.93333 0.93333');
     final bars = widths('0.90588 0.29804 0.23529');
     expect(full, hasLength(2));
+    expect(full[0], closeTo(full[1], 0.01));
     expect(
       [for (var i = 0; i < 2; i++) bars[i] / full[i]],
       [closeTo(0.75, 0.001), closeTo(0.25, 0.001)],

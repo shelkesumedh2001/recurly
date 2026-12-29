@@ -48,3 +48,9 @@ String formatMoney(double amount, String symbol, {String? currencyCode}) {
   final body = parts.length > 1 ? '$intPart.${parts[1]}' : intPart;
   return '${negative ? '-' : ''}$symbol$body';
 }
+
+/// [amount] with the code of its currency, like `1,000.00 INR`: for one that
+/// stays unconverted among converted ones, as many currencies are written
+/// with the same symbol.
+String formatWithCode(double amount, String currency) =>
+    '${formatMoney(amount, '', currencyCode: currency)} $currency';
