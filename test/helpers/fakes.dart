@@ -334,9 +334,12 @@ class _DroppedTransaction extends Fake implements Transaction {
   Transaction delete(DocumentReference<Object?> documentReference) => _drop();
 }
 
-/// [_real], where every write is refused once the reads went through.
+/// [_real], where every write is refused once the reads went through, or only
+/// the first [times].
 class RefusesWrites extends NoUploads {
-  RefusesWrites(super.real);
+  RefusesWrites(super.real, {this.times});
+
+  int? times;
 
   @override
   Future<T> runTransaction<T>(
@@ -344,6 +347,10 @@ class RefusesWrites extends NoUploads {
     Duration timeout = const Duration(seconds: 30),
     int maxAttempts = 5,
   }) async {
+    if (times case final left?) {
+      if (left == 0) return _real.runTransaction(transactionHandler);
+      times = left - 1;
+    }
     await transactionHandler(_ReadOnly());
     throw FirebaseException(
       plugin: 'cloud_firestore',

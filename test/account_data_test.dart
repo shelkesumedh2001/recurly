@@ -723,6 +723,63 @@ void main() {
       expect((await inbox().get()).exists, isTrue);
     });
 
+    test('nor one that is not uploaded yet', () async {
+      await cloud(a)
+          .doc('gym')
+          .set(sub('gym', owner: a, split: half(b, accepted: false)).toJson());
+      await subs.put('gym', sub('gym', owner: b, price: 70));
+      await inbox().set(proposal().toJson());
+      await expectLater(
+        SplitService().acceptSplit(partnerUid: b, proposal: proposal()),
+        throwsA(isA<SplitNotAccepted>()),
+      );
+      expect(subs.get('gym')!.price, 70);
+      expect((await cloud(b).doc('gym').get()).exists, isFalse);
+    });
+
+    test('an ended offer says so, not to delete an own sub for it', () async {
+      await subs.put('gym', sub('gym', owner: b, price: 70));
+      await inbox().set(proposal().toJson());
+      await expectLater(
+        SplitService().acceptSplit(partnerUid: b, proposal: proposal()),
+        throwsA(
+          isA<SplitNotAccepted>()
+              .having((e) => e.message, 'message', contains('no longer')),
+        ),
+      );
+      expect(subs.get('gym')!.price, 70);
+    });
+
+    test('a request for a damaged sub can be declined', () async {
+      final doc =
+          sub('gym', owner: a, split: half(b, accepted: false)).toJson();
+      for (final (damaged, left) in [
+        ({...doc}..remove('category'), null),
+        (
+          {
+            ...doc,
+            'splitWith': [
+              {'uid': b, 'accepted': false},
+            ],
+          },
+          null,
+        ),
+        (
+          {
+            ...doc,
+            'splitWith': [null, ...half(b, accepted: false)],
+          },
+          [null],
+        ),
+      ]) {
+        await cloud(a).doc('gym').set(damaged);
+        await inbox().set(proposal().toJson());
+        await SplitService().rejectSplit(partnerUid: b, proposal: proposal());
+        expect((await inbox().get()).exists, isFalse);
+        expect((await cloud(a).doc('gym').get()).data()!['splitWith'], left);
+      }
+    });
+
     test('an answer that keeps being refused leaves the request', () async {
       await cloud(a)
           .doc('gym')
@@ -755,6 +812,25 @@ void main() {
         (await cloud(a).doc('gym').get()).data()!['splitWith'],
         hasLength(1),
       );
+    });
+
+    test('declining shows a price that has changed first', () async {
+      // Version 1.0.8 can leave the owner out.
+      await cloud(a).doc('gym').set(
+            sub('gym', owner: a, price: 300, split: half(b, accepted: false))
+                .toJson()
+              ..['ownerUid'] = null,
+          );
+      await inbox().set(proposal().toJson());
+      await expectLater(
+        SplitService().rejectSplit(partnerUid: b, proposal: proposal()),
+        throwsA(isA<SplitNotAccepted>()),
+      );
+      final offer = SplitProposal.fromJson((await inbox().get()).data()!);
+      expect(offer.totalPrice, 300);
+      await SplitService().rejectSplit(partnerUid: b, proposal: offer);
+      expect((await inbox().get()).exists, isFalse);
+      expect((await cloud(a).doc('gym').get()).data()!['splitWith'], isNull);
     });
 
     test("an answer keeps the time format of an older owner's app", () async {
@@ -1118,6 +1194,24 @@ void main() {
       await SplitService().leaveAllSplits(b);
       final entries = (await cloud(a).doc('gym').get()).data()!['splitWith'];
       expect((entries as List).single['uid'], 'uid-c');
+    });
+
+    test('one that is refused does not keep the others from being left',
+        () async {
+      for (final id in ['gym', 'tv']) {
+        await cloud(a).doc(id).set(sub(id, owner: a, split: half(b)).toJson());
+        await cloud(b).doc(id).set(sub(id, owner: a, price: 50).toJson());
+      }
+      SplitService.debugFirestoreOverride = RefusesWrites(fs, times: 5);
+      await expectLater(
+        SplitService().leaveAllSplits(b),
+        throwsA(isA<FirebaseException>()),
+      );
+      final left = [
+        for (final id in ['gym', 'tv'])
+          if ((await cloud(a).doc(id).get()).data()!['splitWith'] == null) id,
+      ];
+      expect(left, hasLength(1));
     });
 
     test('a deleted sub does not go on waiting to be accepted', () async {

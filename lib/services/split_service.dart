@@ -188,6 +188,13 @@ class SplitService {
         .collection('subscriptions')
         .doc(proposal.subId);
 
+    bool isOwn(String? ownerUid) => ownerUid == null || ownerUid == partnerUid;
+    // From a backup of the owner that was restored into this account.
+    final haveOwn = SplitNotAccepted(
+      'You have your own ${proposal.subscriptionName} from a restored backup. '
+      'Delete it permanently, then accept.',
+    );
+
     const ended = SplitNotAccepted('This split is no longer offered.');
     final ({Subscription? copy, SplitProposal? changed}) result;
     try {
@@ -220,13 +227,11 @@ class SplitService {
             if (e['uid'] == partnerUid) {...e, 'accepted': true} else e,
         ];
         final here = (await tx.get(copyRef)).data();
-        if (here != null &&
-            (here['ownerUid'] == null || here['ownerUid'] == partnerUid)) {
-          // From a backup of the owner that was restored into this account.
-          throw SplitNotAccepted(
-            'You have your own ${sub.name} from a restored backup. Delete it '
-            'permanently, then accept.',
-          );
+        // Or only on this device, not uploaded yet.
+        final local = _db.getSubscriptionById(proposal.subId);
+        if ((here != null && isOwn(here['ownerUid'] as String?)) ||
+            (local != null && isOwn(local.ownerUid))) {
+          throw haveOwn;
         }
 
         // My copy of the owner's sub at my share: the same derivation the
@@ -282,7 +287,8 @@ class SplitService {
     );
   }
 
-  /// Decline every split others offer [uid], and leave those accepted.
+  /// Decline every split others offer [uid], and leave those accepted. One that
+  /// keeps being refused doesn't stop the rest, and is reported at the end.
   Future<void> leaveAllSplits(String uid) async {
     const server = GetOptions(source: Source.server);
     final me = _firestore.collection('users').doc(uid);
@@ -295,13 +301,20 @@ class SplitService {
         if (doc.data()['ownerUid'] case final String owner when owner != uid)
           doc.id: owner,
     };
+    WriteRefused? refused;
     for (final MapEntry(key: subId, value: owner) in ownerOf.entries) {
-      await _leaveSplit(uid, ownerUid: owner, subId: subId);
+      try {
+        await _leaveSplit(uid, ownerUid: owner, subId: subId);
+      } on WriteRefused catch (e) {
+        refused = e;
+      }
     }
+    if (refused != null) throw refused;
   }
 
   /// Take [partnerUid] off the owner's split, and drop the proposal; only if
-  /// that is still the one in [shown], when given.
+  /// the owner still offers what is in [shown], when given. Otherwise the
+  /// proposal then shows the new terms.
   Future<void> _leaveSplit(
     String partnerUid, {
     required String ownerUid,
@@ -314,25 +327,65 @@ class SplitService {
     final ownerSubRef =
         users.doc(ownerUid).collection('subscriptions').doc(subId);
 
+    final bool changed;
     try {
-      await _answer((tx) async {
+      changed = await _answer((tx) async {
         final offered =
             shown == null ? null : (await tx.get(proposalRef)).data();
         if (offered != null &&
             !SplitProposal.fromJson(offered).sameTermsAs(shown!)) {
-          throw SplitNotAccepted(
-            '${shown.subscriptionName} changed. Check the new terms first.',
-          );
+          return true;
         }
         final data = (await tx.get(ownerSubRef)).data();
+        final current =
+            offered == null || data == null
+                ? null
+                : _offerIn(data, ownerUid: ownerUid, uid: partnerUid);
+        if (current != null && !current.sameTermsAs(shown!)) {
+          tx.set(proposalRef, current.toJson());
+          return true;
+        }
         if (data != null) _takeOff(tx, ownerSubRef, data, partnerUid);
         tx.delete(proposalRef);
+        return false;
       });
     } on FirebaseException catch (e) {
       if (e.code != 'permission-denied' || e is WriteRefused) rethrow;
       // The owner deleted the sub or stopped sharing it: nothing to leave.
       await _timed(proposalRef.delete());
+      return;
     }
+    if (changed) {
+      throw SplitNotAccepted(
+        '${shown!.subscriptionName} changed. Check the new terms first.',
+      );
+    }
+  }
+
+  /// What [ownerUid]'s document [data] offers [uid], if anything. One that is
+  /// damaged offers nothing.
+  SplitProposal? _offerIn(
+    Map<String, dynamic> data, {
+    required String ownerUid,
+    required String uid,
+  }) {
+    final Subscription sub;
+    try {
+      sub = Subscription.fromJson(data);
+    } catch (e) {
+      debugPrint('Split offer not readable: $e');
+      return null;
+    }
+    final entry = sub.splitWith?.where((e) => e['uid'] == uid).firstOrNull;
+    final share = entry?['sharePercent'];
+    if (sub.deletedAt != null || share is! num || !share.isFinite) return null;
+    return buildProposal(
+      sub,
+      ownerUid: ownerUid,
+      partnerUid: uid,
+      sharePercent: share.toDouble(),
+      now: DateTime.now(),
+    );
   }
 
   /// Take [uid] off the split in [data], the owner's document at [ref].
@@ -342,10 +395,11 @@ class SplitService {
     Map<String, dynamic> data,
     String uid,
   ) {
-    final before = data['splitWith'] as List<dynamic>? ?? const <dynamic>[];
+    final entries = data['splitWith'];
+    final before = entries is List ? entries : const <dynamic>[];
     final after = [
       for (final e in before)
-        if ((e as Map)['uid'] != uid) e,
+        if (e is! Map || e['uid'] != uid) e,
     ];
     if (after.length == before.length) return;
     tx.update(ref, {
