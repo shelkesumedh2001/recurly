@@ -688,10 +688,10 @@ class ExportService {
                 children: [
                   _buildTableCell(sub.name, drawn: drawn[(sub.name, _nameWidth)]),
                   _buildTableCell(
-                  price.currency == displayCurrency
-                      ? _formatPdfAmount(price.amount, displayCurrency)
-                      : formatWithCode(price.amount, price.currency),
-                ),
+                    price.currency == displayCurrency
+                        ? _formatPdfAmount(price.amount, displayCurrency)
+                        : formatWithCode(price.amount, price.currency),
+                  ),
                   _buildTableCell(daysText),
                 ],
               );
@@ -702,7 +702,7 @@ class ExportService {
           pw.Padding(
             padding: const pw.EdgeInsets.only(top: 4),
             child: pw.Text(
-              '+ ${renewals.length - 10} more renewals',
+              '+ ${renewals.length - 10} more',
               style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey600),
             ),
           ),
