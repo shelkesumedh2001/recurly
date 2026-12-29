@@ -253,7 +253,7 @@ class _DeletedCard extends ConsumerWidget {
                         Text(
                           'Deletes in $daysRemaining ${daysRemaining == 1 ? 'day' : 'days'}',
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.error.withValues(alpha: 0.7),
+                            color: theme.colorScheme.error,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -266,7 +266,7 @@ class _DeletedCard extends ConsumerWidget {
                     subscription.formattedPrice,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     ),
                   ),
                 ],

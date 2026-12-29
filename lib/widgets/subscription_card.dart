@@ -234,7 +234,7 @@ class SubscriptionCard extends ConsumerWidget {
                         '${subscription.formatAmount(subscription.priceAfterTrial!)} after',
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.onSurface
-                              .withValues(alpha: 0.5),
+                              .withValues(alpha: 0.6),
                           fontWeight: FontWeight.w500,
                         ),
                       )
@@ -243,7 +243,7 @@ class SubscriptionCard extends ConsumerWidget {
                         subscription.billingCycle.displayName.toLowerCase(),
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: theme.colorScheme.onSurface
-                              .withValues(alpha: 0.5),
+                              .withValues(alpha: 0.6),
                           fontWeight: FontWeight.w500,
                         ),
                       ),

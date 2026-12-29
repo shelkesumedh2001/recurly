@@ -221,7 +221,7 @@ class _PriceChangeCard extends ConsumerWidget {
                 Text(
                   DateFormat('MMM d, yyyy').format(changeDate),
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     fontSize: 11,
                   ),
                 ),
