@@ -55,7 +55,11 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
     }
 
     final maxCount = countData.fold<int>(0, (max, item) => item.count > max ? item.count : max);
-    final maxY = (maxCount + 2).toDouble(); // Buffer above max
+    // Room above the line, up to the axis' next step: a label for the top on
+    // its own would sit right on the one below it.
+    final top = maxCount + 2;
+    final step = top > 8 ? (top / 4).ceilToDouble() : 1.0;
+    final maxY = (top / step).ceil() * step;
 
     return AnimatedBuilder(
       animation: _animation,
@@ -134,7 +138,7 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
-                    interval: maxY > 8 ? (maxY / 4).ceilToDouble() : 1,
+                    interval: step,
                     reservedSize: 32,
                     getTitlesWidget: (double value, TitleMeta meta) {
                       if (value != value.roundToDouble()) return const SizedBox.shrink();
@@ -160,7 +164,7 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
               gridData: FlGridData(
                 show: true,
                 drawVerticalLine: false,
-                horizontalInterval: maxY > 8 ? (maxY / 4).ceilToDouble() : 1,
+                horizontalInterval: step,
                 getDrawingHorizontalLine: (value) {
                   return FlLine(
                     color: theme.colorScheme.outline.withValues(alpha: 0.1),

@@ -179,7 +179,7 @@ class _CategoryPieChartState extends ConsumerState<CategoryPieChart>
               child: Text(
                 'Tap a segment to see details',
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                 ),
               ),
             ),

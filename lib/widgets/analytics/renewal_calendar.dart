@@ -156,7 +156,7 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
                     fontWeight: FontWeight.w600,
                   ),
                   weekendStyle: theme.textTheme.labelSmall!.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
