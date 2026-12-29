@@ -106,6 +106,8 @@ final budgetSettingsProvider = StateNotifierProvider<BudgetNotifier, BudgetSetti
 /// nothing.
 typedef DisplayBudget = ({BudgetSettings settings, bool converted});
 
+/// [settings] with its limits in [display]. Not rounded, as they are stored
+/// that way: a limit nobody edits is the same again once the currency is.
 DisplayBudget _inDisplayCurrency(
   BudgetSettings settings, {
   required String display,
@@ -124,20 +126,21 @@ DisplayBudget _inDisplayCurrency(
   );
   if (rate == null) return (settings: settings, converted: false);
   return (
-    settings: settings.inCurrency(display, (amount) => amount * rate),
+    settings: settings.withLimits((limit) => limit * rate, currency: display),
     converted: true,
   );
 }
 
-/// The budget with its limits in the display currency.
-final displayBudgetProvider = Provider<DisplayBudget>(
-  (ref) => _inDisplayCurrency(
+/// The budget with its limits in the display currency, to the cent.
+final displayBudgetProvider = Provider<DisplayBudget>((ref) {
+  final (:settings, :converted) = _inDisplayCurrency(
     ref.watch(budgetSettingsProvider),
     display: ref.watch(displayCurrencyProvider),
     currencyService: ref.watch(currencyServiceProvider),
     rates: ref.watch(exchangeRatesProvider).value,
-  ),
-);
+  );
+  return (settings: settings.withLimits(roundMoney), converted: converted);
+});
 
 /// The limits to compare spending with: none until they are converted.
 final _comparableBudgetProvider = Provider<BudgetSettings>((ref) {

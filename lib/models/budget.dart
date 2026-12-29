@@ -1,7 +1,5 @@
 import 'package:hive/hive.dart';
 
-import '../utils/money.dart';
-
 part 'budget.g.dart';
 
 /// Budget settings for tracking spending limits
@@ -82,18 +80,19 @@ class BudgetSettings extends HiveObject {
     );
   }
 
-  /// The same budget with every limit put through [convert], in [currency].
-  BudgetSettings inCurrency(
-    String currency,
-    double Function(double amount) convert,
-  ) =>
+  /// The same budget with [change] made to every limit, in [currency] if it
+  /// changes.
+  BudgetSettings withLimits(
+    double Function(double limit) change, {
+    String? currency,
+  }) =>
       copyWith(
         currency: currency,
         overallMonthlyBudget: overallMonthlyBudget == null
             ? null
-            : roundMoney(convert(overallMonthlyBudget!)),
+            : change(overallMonthlyBudget!),
         categoryBudgets: categoryBudgets
-            .map((name, limit) => MapEntry(name, roundMoney(convert(limit)))),
+            .map((name, limit) => MapEntry(name, change(limit))),
       );
 
   @override

@@ -191,6 +191,28 @@ void main() {
       expect(saved.categoryBudgets, {'A': 400});
     });
 
+    test('limits nobody edits survive an edit in another currency', () async {
+      final c = await ready();
+      final budget = c.read(budgetSettingsProvider.notifier);
+      final currency = c.read(displayCurrencyProvider.notifier)
+        ..setCurrency('INR');
+      await budget.setOverallBudget(5001);
+      await budget.setCategoryBudget('A', 2500.50);
+      await budget.setCategoryBudget('B', 999.99);
+
+      currency.setCurrency('USD');
+      await budget.setCategoryBudget('B', 12.34);
+      // To the cent on screen.
+      expect(limit(c), 62.51);
+
+      currency.setCurrency('INR');
+      expect(limit(c), 5001);
+      expect(
+        c.read(displayBudgetProvider).settings.categoryBudgets,
+        {'A': 2500.50, 'B': 987.20},
+      );
+    });
+
     test('a budget from an older version is in the currency shown then',
         () async {
       await BudgetService()
