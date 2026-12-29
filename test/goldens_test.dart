@@ -12,6 +12,7 @@ import 'package:monthglass/models/theme_preferences.dart';
 import 'package:monthglass/providers/auth_providers.dart';
 import 'package:monthglass/providers/credit_card_providers.dart';
 import 'package:monthglass/providers/subscription_providers.dart';
+import 'package:monthglass/providers/today_provider.dart';
 import 'package:monthglass/services/credit_card_service.dart';
 import 'package:monthglass/services/database_service.dart';
 import 'package:monthglass/services/notification_service.dart';
@@ -210,6 +211,41 @@ void main() {
         _harness(cards(), dark: true),
         'subscription_card_states_dark',
       );
+    });
+  });
+
+  testWidgets('the calendar shows the month its title says, a month later',
+      (tester) async {
+    var now = DateTime(2026, 11, 30, 23);
+    await withClock(Clock(() => now), () async {
+      await tester.pumpWidget(
+        _harness(
+          const SingleChildScrollView(child: RenewalCalendar()),
+          overrides: [
+            homeSortModeProvider.overrideWithValue(HomeSortMode.date),
+            subscriptionProvider.overrideWith(
+              (ref) => _StubSubscriptionNotifier(
+                DatabaseService(),
+                NotificationService(),
+                ref,
+                const [],
+              ),
+            ),
+            datedArchivedProvider.overrideWithValue(const []),
+            creditCardsProvider.overrideWith(
+              (ref) => _StubCreditCardNotifier(CreditCardService(), ref, const []),
+            ),
+          ],
+        ),
+      );
+      now = DateTime(2026, 12, 1, 0, 0, 1);
+      ProviderScope.containerOf(tester.element(find.byType(RenewalCalendar)))
+          .read(todayProvider.notifier)
+          .state = DateTime(2026, 12);
+      await tester.pumpAndSettle();
+      expect(find.text('November 2026'), findsOneWidget);
+      // November has 30 days, shown with the first days of December.
+      expect(find.text('31'), findsNothing);
     });
   });
 

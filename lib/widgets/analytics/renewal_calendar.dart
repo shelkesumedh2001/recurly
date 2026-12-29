@@ -31,7 +31,7 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    ref.watch(todayProvider);
+    final today = ref.watch(todayProvider);
     final subscriptionsAsync = ref.watch(subscriptionProvider);
 
     final cards = ref.watch(creditCardsProvider);
@@ -42,6 +42,8 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
         final now = clock.now();
         final firstDay = addCalendarDays(now, -365);
         final lastDay = addCalendarDays(now, 365);
+        // The first day moves on with the date.
+        if (_focusedDay.isBefore(firstDay)) _focusedDay = firstDay;
         final bills = _billsByDay(
           [...subscriptions, ...ref.watch(datedArchivedProvider)],
           firstDay,
@@ -79,6 +81,8 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
                 ),
               ),
               child: TableCalendar(
+                // It keeps its page by number, counted from the first day.
+                key: ValueKey(today),
                 firstDay: firstDay,
                 lastDay: lastDay,
                 // TableCalendar defaults "today" to its own DateTime.now(),

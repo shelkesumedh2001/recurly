@@ -132,7 +132,6 @@ class _CategoryPieChartState extends ConsumerState<CategoryPieChart>
                                   context,
                                   category: entry.key,
                                   categoryIndex: entry.key.colorIndex,
-                                  totalAmount: entry.value,
                                 );
                               }
                             }
@@ -204,7 +203,6 @@ class _CategoryPieChartState extends ConsumerState<CategoryPieChart>
                         context,
                         category: data.key,
                         categoryIndex: data.key.colorIndex,
-                        totalAmount: data.value,
                       );
                     },
                     child: AnimatedContainer(
