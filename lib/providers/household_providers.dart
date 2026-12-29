@@ -17,12 +17,12 @@ final householdServiceProvider = Provider<HouseholdService>((ref) {
 
 /// Stream provider for the current household
 final currentHouseholdProvider = StreamProvider<Household?>((ref) {
-  final profile = ref.watch(currentUserProfileProvider).value;
-  if (profile == null || profile.householdId == null) {
-    return Stream.value(null);
-  }
+  final householdId = ref.watch(
+    currentUserProfileProvider.select((p) => p.value?.householdId),
+  );
+  if (householdId == null) return Stream.value(null);
   final householdService = ref.watch(householdServiceProvider);
-  return householdService.listenToHousehold(profile.householdId!);
+  return householdService.listenToHousehold(householdId);
 });
 
 /// Provider for household members list

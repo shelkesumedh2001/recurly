@@ -113,19 +113,24 @@ final sharingChoiceSyncProvider = Provider<void>((ref) {
 /// starts seeing a partner the moment they join and the one who
 /// stays is cleaned up the moment the other leaves.
 final householdSyncProvider = Provider<void>((ref) {
-  final profile = ref.watch(currentUserProfileProvider).value;
+  // Nothing else of the profile: starting again clears what the others share,
+  // and without a connection it wouldn't come back.
+  final (hasProfile, householdId) = ref.watch(
+    currentUserProfileProvider
+        .select((p) => (p.value != null, p.value?.householdId)),
+  );
   final user = ref.watch(currentFirebaseUserProvider);
   final syncService = ref.watch(syncServiceProvider);
   final members = ref.watch(
     currentHouseholdProvider.select((h) => h.value?.members.join(',')),
   );
 
-  if (user == null || profile == null) {
+  if (user == null || !hasProfile) {
     syncService.disposeHouseholdSync();
     return;
   }
 
-  if (profile.householdId == null) {
+  if (householdId == null) {
     syncService.disposeHouseholdSync();
     // Not in a household (left, disbanded, or never joined): no split can
     // stand. Idempotent — a no-op when there's nothing to clean.
@@ -133,7 +138,6 @@ final householdSyncProvider = Provider<void>((ref) {
     return;
   }
 
-  final householdId = profile.householdId!;
   final uid = user.uid;
   debugPrint('Household sync init (members: $members)');
 

@@ -8,10 +8,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/household.dart';
 import 'package:monthglass/models/split_proposal.dart';
 import 'package:monthglass/models/subscription.dart';
 import 'package:monthglass/models/user_profile.dart';
 import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/household_providers.dart';
 import 'package:monthglass/providers/preferences_providers.dart';
 import 'package:monthglass/providers/subscription_providers.dart';
 import 'package:monthglass/providers/sync_providers.dart';
@@ -21,6 +23,7 @@ import 'package:monthglass/services/credit_card_service.dart';
 import 'package:monthglass/services/currency_service.dart';
 import 'package:monthglass/services/custom_category_service.dart';
 import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/services/household_service.dart';
 import 'package:monthglass/services/preferences_service.dart';
 import 'package:monthglass/services/split_service.dart';
 import 'package:monthglass/services/sync_queue.dart';
@@ -101,6 +104,21 @@ class _Phone {
     await settle();
     _app?.dispose();
     _app = null;
+  }
+}
+
+/// Counts how often the household is loaded.
+class _Households extends Fake implements HouseholdService {
+  _Households(this._network);
+
+  final FirebaseFirestore _network;
+  int loaded = 0;
+
+  @override
+  Stream<Household?> listenToHousehold(String householdId) {
+    loaded++;
+    return HouseholdService.withFirestore(_network)
+        .listenToHousehold(householdId);
   }
 }
 
@@ -579,6 +597,53 @@ void main() {
         await phone.close();
         await phone.open(fs);
         expect(phone.shareAll, isFalse);
+      });
+
+      test('keeps the others\' subs when made without a connection', () async {
+        final profiles = StreamController<UserProfile?>();
+        addTearDown(profiles.close);
+        UserProfile mine({SharingChoice? sharing}) => UserProfile(
+              uid: _me,
+              displayName: 'Sam',
+              email: '',
+              householdId: 'h',
+              sharing: sharing,
+              createdAt: time(0),
+              updatedAt: time(0),
+            );
+        await fs.collection('households').doc('h').set({
+          'name': 'Flat',
+          'createdBy': _me,
+          'members': [_me, _member],
+          'createdAt': time(0).toIso8601String(),
+        });
+        for (final uid in [_me, _member]) {
+          await profile(uid).set({'uid': uid, 'householdId': 'h'});
+        }
+        await cloud(_member)
+            .doc('tv')
+            .set((sub('tv')..ownerUid = _member).toJson());
+        _Phone.connect(fs);
+        final households = _Households(fs);
+        final container = ProviderContainer(
+          overrides: [
+            currentFirebaseUserProvider.overrideWithValue(FakeUser(_me)),
+            currentUserProfileProvider.overrideWith((ref) => profiles.stream),
+            householdServiceProvider.overrideWithValue(households),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(householdSyncProvider, (_, __) {});
+        profiles.add(mine());
+        await settle();
+        await settle();
+        expect(SyncService().partnerSubscriptions.value, hasLength(1));
+
+        _Phone.connect(Offline(fs));
+        profiles.add(mine(sharing: (withAll: false, at: time(5))));
+        await settle();
+        expect(SyncService().partnerSubscriptions.value, hasLength(1));
+        expect(households.loaded, 1);
       });
 
       test('counts for a sub added before signing in', () async {
