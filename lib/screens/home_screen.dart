@@ -706,30 +706,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     // First run: invite the first subscription and preview what the app
     // does — this is the onboarding, so no separate intro flow.
-    return AppEmptyState(
-      icon: Icons.receipt_long_outlined,
-      title: 'Track your first subscription',
-      message: 'Add anything that renews — streaming, cloud storage, '
-          'gym — and Monthglass reminds you before it bills.',
-      actionLabel: 'Add subscription',
-      onAction: _showAddSubscriptionSheet,
-      footer: const Column(
-        children: [
-          _FeatureHint(
-            icon: Icons.notifications_active_outlined,
-            text: 'Reminders before every renewal',
-          ),
-          SizedBox(height: 12),
-          _FeatureHint(
-            icon: Icons.hourglass_bottom,
-            text: 'Free-trial tracking so you cancel in time',
-          ),
-          SizedBox(height: 12),
-          _FeatureHint(
-            icon: Icons.people_outline,
-            text: 'Split costs with your household',
-          ),
-        ],
+    return Padding(
+      // The round + button would cover the end of the last hint.
+      padding: const EdgeInsets.only(bottom: 72),
+      child: AppEmptyState(
+        icon: Icons.receipt_long_outlined,
+        title: 'Track your first subscription',
+        message: 'Add anything that renews — streaming, cloud storage, '
+            'gym — and Monthglass reminds you before it bills.',
+        actionLabel: 'Add subscription',
+        onAction: _showAddSubscriptionSheet,
+        footer: const Column(
+          children: [
+            _FeatureHint(
+              icon: Icons.notifications_active_outlined,
+              text: 'Reminders before every renewal',
+            ),
+            SizedBox(height: 12),
+            _FeatureHint(
+              icon: Icons.hourglass_bottom,
+              text: 'Free-trial tracking so you cancel in time',
+            ),
+            SizedBox(height: 12),
+            _FeatureHint(
+              icon: Icons.people_outline,
+              text: 'Split costs with your household',
+            ),
+          ],
+        ),
       ),
     );
   }

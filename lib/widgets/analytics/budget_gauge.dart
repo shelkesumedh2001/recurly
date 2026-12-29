@@ -79,6 +79,7 @@ class _BudgetGaugeState extends ConsumerState<BudgetGauge>
     }
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 28),
         Text(

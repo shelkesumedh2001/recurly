@@ -11,9 +11,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:monthglass/main.dart';
+import 'package:monthglass/models/budget.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
 import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/budget_providers.dart';
 import 'package:monthglass/providers/preferences_providers.dart';
 import 'package:monthglass/providers/sync_providers.dart';
 import 'package:monthglass/screens/main_navigation.dart';
@@ -31,6 +33,7 @@ import 'package:monthglass/utils/constants.dart';
 import 'package:monthglass/utils/price_change.dart';
 import 'package:monthglass/utils/spend_history.dart';
 import 'package:monthglass/widgets/add_subscription_sheet.dart';
+import 'package:monthglass/widgets/analytics/budget_gauge.dart';
 
 /// Boots the real app shell (MonthglassApp → MainNavigation → HomeScreen)
 /// against mocked Firebase, a fake Firestore, and temp-dir Hive boxes.
@@ -231,6 +234,55 @@ void main() {
     navigator.pop();
     await settle();
     expect(find.text('Want a heads-up before it bills?'), findsOneWidget);
+  });
+
+  testWidgets('the add button leaves the hints on an empty Home readable',
+      (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    await setOnboardingComplete(tester, true);
+
+    // The test font is far wider than a real one, so a hint overflows its row.
+    final reportError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (!details.exceptionAsString().contains('overflowed')) {
+        reportError?.call(details);
+      }
+    };
+    await tester.pumpWidget(bootApp());
+    await tester.pump();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
+    await tester.pump(const Duration(seconds: 1));
+    FlutterError.onError = reportError;
+
+    expect(
+      tester.getBottomLeft(find.text('Split costs with your household')).dy,
+      lessThanOrEqualTo(
+        tester.getTopLeft(find.byType(FloatingActionButton)).dy,
+      ),
+    );
+  });
+
+  testWidgets('the budget heading lines up with the card below it',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith((ref) => Stream.value(null)),
+          budgetUsageProvider.overrideWithValue(0.5),
+          budgetStatusProvider.overrideWithValue(BudgetStatus.safe),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: BudgetGauge())),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(
+      tester.getTopLeft(find.text('Budget')).dx,
+      tester.getTopLeft(find.byType(BudgetGauge)).dx,
+    );
   });
 
   testWidgets('Fresh install boots into the onboarding theme picker',

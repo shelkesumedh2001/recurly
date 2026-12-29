@@ -18,24 +18,24 @@ class ColorPickerSheet extends StatefulWidget {
 class _ColorPickerSheetState extends State<ColorPickerSheet> {
   Color? _selectedColor;
 
-  // Predefined accent colors
-  static const List<Color> _presetColors = [
-    Color(0xFFF4A089), // Coral (default)
-    Color(0xFFFF6B6B), // Red
-    Color(0xFFFF8C42), // Orange
-    Color(0xFFFFD93D), // Yellow
-    Color(0xFF6BCB77), // Green
-    Color(0xFF4ECDC4), // Teal
-    Color(0xFF64B5F6), // Blue
-    Color(0xFF7B68EE), // Purple
-    Color(0xFFE040FB), // Pink/Magenta
-    Color(0xFFFF4081), // Hot Pink
-    Color(0xFFB388FF), // Light Purple
-    Color(0xFF18FFFF), // Cyan
-    Color(0xFF69F0AE), // Light Green
-    Color(0xFFFFAB40), // Amber
-    Color(0xFFFF6E40), // Deep Orange
-    Color(0xFFE91E63), // Rose
+  /// Predefined accent colors with their names, for screen readers.
+  static const List<(String, Color)> _presetColors = [
+    ('Coral', Color(0xFFF4A089)),
+    ('Red', Color(0xFFFF6B6B)),
+    ('Orange', Color(0xFFFF8C42)),
+    ('Yellow', Color(0xFFFFD93D)),
+    ('Green', Color(0xFF6BCB77)),
+    ('Teal', Color(0xFF4ECDC4)),
+    ('Blue', Color(0xFF64B5F6)),
+    ('Purple', Color(0xFF7B68EE)),
+    ('Magenta', Color(0xFFE040FB)),
+    ('Hot Pink', Color(0xFFFF4081)),
+    ('Light Purple', Color(0xFFB388FF)),
+    ('Cyan', Color(0xFF18FFFF)),
+    ('Light Green', Color(0xFF69F0AE)),
+    ('Amber', Color(0xFFFFAB40)),
+    ('Deep Orange', Color(0xFFFF6E40)),
+    ('Rose', Color(0xFFE91E63)),
   ];
 
   @override
@@ -91,41 +91,46 @@ class _ColorPickerSheetState extends State<ColorPickerSheet> {
             ),
             itemCount: _presetColors.length,
             itemBuilder: (context, index) {
-              final color = _presetColors[index];
+              final (name, color) = _presetColors[index];
               final isSelected = _selectedColor == color;
 
-              return GestureDetector(
-                onTap: () {
-                  setState(() => _selectedColor = color);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isSelected
-                          ? theme.colorScheme.onSurface
-                          : Colors.transparent,
-                      width: 3,
+              return Semantics(
+                button: true,
+                selected: isSelected,
+                label: name,
+                child: GestureDetector(
+                  onTap: () {
+                    setState(() => _selectedColor = color);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: isSelected
+                            ? theme.colorScheme.onSurface
+                            : Colors.transparent,
+                        width: 3,
+                      ),
+                      boxShadow: isSelected
+                          ? [
+                              BoxShadow(
+                                color: color.withValues(alpha: 0.5),
+                                blurRadius: 8,
+                                spreadRadius: 1,
+                              ),
+                            ]
+                          : null,
                     ),
-                    boxShadow: isSelected
-                        ? [
-                            BoxShadow(
-                              color: color.withValues(alpha: 0.5),
-                              blurRadius: 8,
-                              spreadRadius: 1,
-                            ),
-                          ]
+                    child: isSelected
+                        ? Icon(
+                            Icons.check,
+                            size: 18,
+                            color: _getContrastColor(color),
+                          )
                         : null,
                   ),
-                  child: isSelected
-                      ? Icon(
-                          Icons.check,
-                          size: 18,
-                          color: _getContrastColor(color),
-                        )
-                      : null,
                 ),
               );
             },
