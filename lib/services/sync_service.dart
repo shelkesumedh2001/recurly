@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../models/custom_category.dart';
 import '../models/subscription.dart';
 import '../models/sync_status.dart';
+import '../models/user_profile.dart';
 import '../utils/split_copies.dart';
 import '../utils/subscription_merge.dart';
 import '../utils/sync_time.dart';
@@ -211,6 +212,52 @@ class SyncService {
       );
     }
     await _ledger.setDataOwner(uid);
+  }
+
+  /// Bring together what the user chose to let their household see, for all
+  /// subs at once, on this device and [inProfile]. The later choice counts.
+  ///
+  /// [chosenBefore] is one made before 1.1.0. It counts for new subs if there
+  /// is no other, and changes none that are there.
+  Future<void> settleSharingChoice(
+    String uid,
+    SharingChoice? inProfile, {
+    bool? chosenBefore,
+  }) async {
+    final here = _ledger.sharingChoice(uid) ??
+        (inProfile == null && chosenBefore != null
+            ? (withAll: chosenBefore, at: neverChosen)
+            : null);
+    final hereAt = here?.at;
+    final profileAt = inProfile?.at;
+    if (profileAt != null && (hereAt == null || profileAt.isAfter(hereAt))) {
+      await _ledger.setSharingChoice(uid, inProfile!);
+    } else if (hereAt != null &&
+        (profileAt == null || hereAt.isAfter(profileAt))) {
+      await _ledger.setSharingChoice(uid, here!);
+      unawaited(uploadSharingChoice(uid, here));
+    }
+  }
+
+  /// The choice sent last. Sending a refused one again each time the profile
+  /// comes back without it would never end.
+  (String, SharingChoice)? _sentChoice;
+
+  /// Put [choice] into [uid]'s profile. Offline, Firestore keeps it until there
+  /// is a connection.
+  Future<void> uploadSharingChoice(String uid, SharingChoice choice) async {
+    if (_sentChoice == (uid, choice)) return;
+    _sentChoice = (uid, choice);
+    try {
+      await _firestore
+          .collection('users')
+          .doc(uid)
+          .update(UserProfile.withSharing(choice));
+    } catch (e) {
+      debugPrint('Sharing choice not saved to the profile: $e');
+      // No profile yet: it is sent once there is one.
+      if (e is FirebaseException && e.code == 'not-found') _sentChoice = null;
+    }
   }
 
   /// The sub stored with [op], or null.
@@ -592,8 +639,20 @@ class SyncService {
       if (!doc.exists && wasSynced) return null;
       final remote = doc.exists ? _parse(doc) : null;
       if (remote == null) {
-        // Not in the account yet, so it can't be split.
-        final first = local.copyWith(clearSplitWith: true);
+        // Not in the account yet, so it can't be split. The household can see
+        // it from here on: what was last chosen for all subs counts, even if
+        // this device hasn't heard of it.
+        var sharing = local.sharing;
+        if (local.ownerUid == uid) {
+          final user = await tx.get(_firestore.collection('users').doc(uid));
+          for (final forAll in [
+            _ledger.sharingChoice(uid),
+            UserProfile.sharingIn(user.data()),
+          ].nonNulls) {
+            sharing = laterChoice(forAll, sharing);
+          }
+        }
+        final first = local.copyWith(clearSplitWith: true, sharing: sharing);
         tx.set(ref, first.toJson(), SetOptions(merge: true));
         return first;
       }
@@ -1318,6 +1377,7 @@ class SyncService {
     disposeHouseholdSync();
     _initialized = false;
     _currentUid = null;
+    _sentChoice = null;
     _accountReadyUid = null;
     _deferredSplitSync = null;
     syncStatus.value = SyncStatus.idle;

@@ -83,8 +83,8 @@ class AccountLedger {
     }
   }
 
-  /// The last choice made here for all subs of [uid] at once, or null. It
-  /// also counts for those that reach this device only later.
+  /// The last choice [uid] made for all their subs at once, as far as this
+  /// device knows, or null. It also counts for those that reach it only later.
   SharingChoice? sharingChoice(String uid) {
     final raw = _box?.get(_sharingKey(uid));
     if (raw is! Map) return null;
@@ -92,10 +92,25 @@ class AccountLedger {
   }
 
   Future<void> setSharingChoice(String uid, SharingChoice choice) async =>
-      _box?.put(
-        _sharingKey(uid),
-        {'withAll': choice.withAll, 'at': choice.at},
-      );
+      _box?.put(_sharingKey(uid), {
+        'withAll': choice.withAll,
+        // As exact as it is after a restart, and in the profile.
+        'at': DateTime.fromMillisecondsSinceEpoch(
+          choice.at!.millisecondsSinceEpoch,
+        ),
+      });
+
+  /// Whether [uid] lets their household see all subs, as far as this device
+  /// knows. [setting] is the one on the device: if there is no choice but
+  /// another account's here, it is theirs.
+  bool sharesAll(String uid, {required bool setting}) {
+    final choice = sharingChoice(uid);
+    if (choice != null) return choice.withAll;
+    final isOthers = _box?.keys
+            .any((key) => key is String && key.startsWith(_sharingKey(''))) ??
+        false;
+    return setting || isOthers;
+  }
 
   /// Who the user's own name for the other member of the household is for. Null
   /// if that was given before this was noted, empty if they have gone.

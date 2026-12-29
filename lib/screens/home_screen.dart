@@ -63,6 +63,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ..listenManual(householdSyncProvider, (_, __) {})
       ..listenManual(householdCleanupProvider, (_, __) {})
       ..listenManual(memberNameSyncProvider, (_, __) {})
+      ..listenManual(sharingChoiceSyncProvider, (_, __) {})
       // Alive from the start, so that a budget saved before limits had a
       // currency gets one before the display currency can change.
       ..listenManual(budgetSettingsProvider, (_, __) {})

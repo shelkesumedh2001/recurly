@@ -239,7 +239,9 @@ class _TroubledTransaction extends Fake implements Transaction {
     DocumentReference<Object?> doc,
     Future<void> Function(DocumentReference<Map<String, dynamic>> real) write,
   ) {
-    final real = (doc as _TroubledDoc)._real;
+    final real = doc is _TroubledDoc
+        ? doc._real
+        : doc as DocumentReference<Map<String, dynamic>>;
     _errors.add(_firestore._writeError(real));
     _writes.add(() => write(real));
     return this;

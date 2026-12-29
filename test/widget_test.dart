@@ -1145,6 +1145,54 @@ void main() {
     });
   });
 
+  testWidgets('a new subscription is seen like all others, unless chosen',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final now = DateTime(2026, 7, 2);
+    await withClock(Clock.fixed(now), () async {
+      for (final (taps, sharing) in [
+        (0, (withAll: true, at: neverChosen)),
+        (1, (withAll: false, at: now)),
+        (2, (withAll: true, at: now)),
+      ]) {
+        late _AddedSubs subs;
+        await tester.pumpWidget(
+          ProviderScope(
+            key: ValueKey(taps),
+            overrides: [
+              authStateProvider.overrideWith((ref) => Stream.value(null)),
+              isInHouseholdProvider.overrideWithValue(true),
+              subscriptionProvider.overrideWith((ref) => subs = _AddedSubs(ref)),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(body: AddSubscriptionSheet()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Service Name'),
+          'Gym',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Price'),
+          '7.50',
+        );
+        await tester.tap(find.text('8'));
+        for (var i = 0; i < taps; i++) {
+          await tester.tap(find.text('Visible to household'));
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text('Save'));
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(subs.added!.sharing, sharing, reason: '$taps');
+      }
+    });
+  });
+
   testWidgets('template can be re-picked after dismissing the add sheet',
       (WidgetTester tester) async {
     // Regression: chip taps used to route through a global provider that
@@ -1195,6 +1243,18 @@ void main() {
 
     await openSheetAndPickNetflix();
   });
+}
+
+/// Notes what the form adds instead of storing it.
+class _AddedSubs extends SubscriptionNotifier {
+  _AddedSubs(Ref ref)
+      : super(DatabaseService(), _StubNotificationService(), ref);
+
+  Subscription? added;
+
+  @override
+  Future<void> addSubscription(Subscription subscription) async =>
+      added = subscription;
 }
 
 /// Every notification call the save path makes resolves immediately. The

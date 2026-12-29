@@ -1,3 +1,5 @@
+import 'subscription.dart';
+
 /// User profile model for Firestore (not stored in Hive)
 class UserProfile {
   UserProfile({
@@ -7,6 +9,7 @@ class UserProfile {
     this.photoUrl,
     this.isPro = false,
     this.householdId,
+    this.sharing,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -19,6 +22,7 @@ class UserProfile {
       photoUrl: json['photoUrl'] as String?,
       isPro: json['isPro'] as bool? ?? false,
       householdId: json['householdId'] as String?,
+      sharing: sharingIn(json),
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'] as String)
           : DateTime.now(),
@@ -28,12 +32,40 @@ class UserProfile {
     );
   }
 
+  static const String _sharingField = 'householdSharing';
+
+  /// The change that adds [choice] to the document of a profile. Each choice
+  /// has a field of its own, named after its time: one that arrives late can't
+  /// replace a later one.
+  static Map<String, dynamic> withSharing(SharingChoice choice) => {
+        '$_sharingField.${choice.at!.millisecondsSinceEpoch}': choice.withAll,
+      };
+
+  /// The user's last choice in the document [json] of their profile, or null.
+  static SharingChoice? sharingIn(Map<String, dynamic>? json) {
+    final choices = json?[_sharingField];
+    if (choices is! Map) return null;
+    SharingChoice? last;
+    for (final MapEntry(:key, value: withAll) in choices.entries) {
+      final time = int.tryParse('$key');
+      if (time == null || withAll is! bool) continue;
+      final choice =
+          (withAll: withAll, at: DateTime.fromMillisecondsSinceEpoch(time));
+      last = last == null ? choice : laterChoice(last, choice);
+    }
+    return last;
+  }
+
   final String uid;
   final String displayName;
   final String email;
   final String? photoUrl;
   final bool isPro;
   final String? householdId;
+
+  /// What the user lets their household see, chosen for all subs at once. Not
+  /// part of [toJson], see [withSharing].
+  final SharingChoice? sharing;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -68,6 +100,7 @@ class UserProfile {
       photoUrl: photoUrl ?? this.photoUrl,
       isPro: isPro ?? this.isPro,
       householdId: clearHouseholdId ? null : (householdId ?? this.householdId),
+      sharing: sharing,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

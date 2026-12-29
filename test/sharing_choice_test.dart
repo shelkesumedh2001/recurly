@@ -10,9 +10,11 @@ import 'package:hive/hive.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/split_proposal.dart';
 import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/models/user_profile.dart';
 import 'package:monthglass/providers/auth_providers.dart';
 import 'package:monthglass/providers/preferences_providers.dart';
 import 'package:monthglass/providers/subscription_providers.dart';
+import 'package:monthglass/providers/sync_providers.dart';
 import 'package:monthglass/services/account_ledger.dart';
 import 'package:monthglass/services/budget_service.dart';
 import 'package:monthglass/services/credit_card_service.dart';
@@ -47,22 +49,46 @@ class _Phone {
   SubscriptionNotifier get app => _app!.read(subscriptionProvider.notifier);
   Subscription get gym => subs.get('gym')!;
 
-  Future<void> open(FirebaseFirestore network, {bool shareAll = true}) async {
+  /// What new subs start with here.
+  bool get shareAll => _app!.read(preferencesProvider).householdShareAll;
+
+  /// Start the app, with [shareAll] as the setting it has on this phone.
+  /// [cachedProfile] is what the phone still has of the user's profile. The
+  /// current one follows, if [profileArrives].
+  Future<void> open(
+    FirebaseFirestore network, {
+    bool shareAll = true,
+    String uid = _me,
+    Map<String, dynamic>? cachedProfile,
+    bool profileArrives = true,
+  }) async {
+    Stream<UserProfile?> profile() async* {
+      if (cachedProfile != null) {
+        yield UserProfile.fromJson({...cachedProfile, 'uid': uid});
+      }
+      if (network is Offline || !profileArrives) return;
+      yield* network.collection('users').doc(uid).snapshots().map(
+            (doc) => UserProfile.fromJson({...?doc.data(), 'uid': uid}),
+          );
+    }
+
     DatabaseService().debugSetSubscriptionsBox(SlowBox(subs));
     SyncQueue.debugSetInstance(SyncQueue.withBox(SlowBox(_queue)));
     AccountLedger().debugSetBox(SlowBox(_ledger));
     connect(network);
     final app = _app = ProviderContainer(
       overrides: [
-        currentFirebaseUserProvider.overrideWithValue(FakeUser(_me)),
+        currentFirebaseUserProvider.overrideWithValue(FakeUser(uid)),
+        currentUserProfileProvider.overrideWith((ref) => profile()),
         notificationServiceProvider.overrideWithValue(NoReminders()),
       ],
     );
     await app
         .read(preferencesProvider.notifier)
         .setHouseholdShareAll(shareAll);
+    app.listen(sharingChoiceSyncProvider, (_, __) {});
     unawaited(this.app.settleOldSplits(upload: false));
-    await SyncService().initialize(_me);
+    await SyncService().initialize(uid);
     await this.app.settleOldSplits();
     await settle();
   }
@@ -393,12 +419,16 @@ void main() {
       await tablet.close();
       await phone.open(fs);
       await at(5, () => phone.app.applyHouseholdVisibility(shareAll: false));
+      // From a version that doesn't know of the choice.
+      await cloud().doc('tv').set(
+            sub('tv', createdAt: time(1)).toJson()..remove('sharedWithAll'),
+          );
+      await settle();
+      expect(await isVisible('tv'), isFalse);
       await phone.close();
       await tablet.open(fs);
-      expect(await isVisible(), isTrue);
-      await tablet.close();
-      await phone.open(fs);
       expect(await isVisible(), isFalse);
+      expect(tablet.gym.householdVisible, isFalse);
     });
 
     test('replaces an earlier one from another device that arrives late',
@@ -419,6 +449,232 @@ void main() {
       await tablet.open(fs);
       expect(await isVisible(), isFalse);
       expect(tablet.gym.householdVisible, isFalse);
+    });
+
+    group('on another device', () {
+      DocumentReference<Map<String, dynamic>> profile([String uid = _me]) =>
+          fs.collection('users').doc(uid);
+      Future<SharingChoice?> inProfile([String uid = _me]) async =>
+          UserProfile.sharingIn((await profile(uid).get()).data());
+
+      /// Choose on [device] at 12:[minute], and close the app.
+      Future<void> choose(
+        _Phone device,
+        int minute, {
+        required bool shareAll,
+        bool offline = false,
+      }) async {
+        await device.open(offline ? Offline(fs) : fs);
+        await at(
+          minute,
+          () => device.app.applyHouseholdVisibility(shareAll: shareAll),
+        );
+        await device.close();
+      }
+
+      /// Add a sub on [device], as its form does if the user chooses nothing
+      /// about who sees it, or else [chosen].
+      Future<void> addGym(_Phone device, int minute, {bool? chosen}) =>
+          at(minute, () async {
+            final sharing = device.app.sharingOfNew(chosen: chosen);
+            await device.app.addSubscription(
+              sub(
+                'gym',
+                createdAt: time(minute),
+                shared: sharing.withAll,
+                chosenAt: sharing.at,
+              ),
+            );
+          });
+
+      test('is what new subs start with', () async {
+        for (final (minute, shareAll) in [(1, false), (2, true)]) {
+          await choose(phone, minute, shareAll: shareAll);
+          await tablet.open(fs, shareAll: !shareAll);
+          expect(tablet.shareAll, shareAll);
+          expect(tablet.app.sharingOfNew().withAll, shareAll);
+          await tablet.close();
+        }
+      });
+
+      test('gives way to a later one, whichever arrives first', () async {
+        await choose(tablet, 5, shareAll: true);
+        await choose(phone, 3, shareAll: false, offline: true);
+        await profile().update(
+          UserProfile.withSharing((withAll: false, at: time(3))),
+        );
+        expect(await inProfile(), (withAll: true, at: time(5)));
+        await phone.open(fs, shareAll: false);
+        expect(phone.shareAll, isTrue);
+      });
+
+      test('is sent once there is a connection', () async {
+        await choose(phone, 3, shareAll: false, offline: true);
+        expect(await inProfile(), isNull);
+        await phone.open(fs);
+        expect(await inProfile(), (withAll: false, at: time(3)));
+        expect(phone.shareAll, isFalse);
+      });
+
+      test('is not sent again and again when it is refused', () async {
+        final refused = {_me: 'permission-denied'};
+        await phone.open(Profiles(fs, onWrite: refused));
+        await at(5, () => phone.app.applyHouseholdVisibility(shareAll: false));
+        refused.clear();
+        await profile().update({'displayName': 'Sam'});
+        await settle();
+        expect(await inProfile(), isNull);
+        await phone.close();
+        await phone.open(fs);
+        expect(await inProfile(), (withAll: false, at: time(5)));
+      });
+
+      test('made before 1.1.0 counts for new subs if there is no other',
+          () async {
+        await cloud().doc('gym').set(sub('gym', chosenAt: time(0)).toJson());
+        await phone.open(fs, shareAll: false);
+        await phone.close();
+        await tablet.open(fs);
+        expect(tablet.shareAll, isFalse);
+        expect(await isVisible(), isTrue);
+        await tablet.close();
+
+        await choose(phone, 5, shareAll: true);
+        final third = await _Phone.create('third');
+        // It has the profile from before the choice was made.
+        await third.open(
+          fs,
+          shareAll: false,
+          cachedProfile: {'householdId': 'h'},
+        );
+        expect(third.shareAll, isTrue);
+        expect(await inProfile(), (withAll: true, at: time(5)));
+        await third.close();
+      });
+
+      test('is not one left from a former household', () async {
+        await profile().set({'uid': _me});
+        await phone.open(fs, shareAll: false);
+        expect(await inProfile(), isNull);
+      });
+
+      test('belongs to the account that made it', () async {
+        await cloud(_member).doc('tv').set(
+              (sub('tv', split: true)..ownerUid = _member).toJson()
+                ..remove('sharedWithAll'),
+            );
+        await choose(phone, 5, shareAll: false);
+        // The phone has one setting for all accounts.
+        await phone.open(
+          fs,
+          uid: _member,
+          shareAll: false,
+          profileArrives: false,
+        );
+        expect(phone.subs.get('tv')!.sharedWithAll, isTrue);
+        await phone.close();
+        await phone.open(fs, uid: _member, shareAll: false);
+        expect(phone.shareAll, isTrue);
+        expect(await inProfile(_member), isNull);
+        await phone.close();
+        await phone.open(fs);
+        expect(phone.shareAll, isFalse);
+      });
+
+      test('counts for a sub added before signing in', () async {
+        await choose(phone, 5, shareAll: false);
+        await tablet.subs
+            .put('gym', sub('gym', chosenAt: neverChosen)..ownerUid = null);
+        await tablet.open(Offline(fs));
+        await tablet.close();
+        await tablet.open(fs, profileArrives: false);
+        expect(tablet.gym.ownerUid, _me);
+        expect(tablet.gym.householdVisible, isFalse);
+        expect(await isVisible(), isFalse);
+      });
+
+      test('counts for a sub from an older backup', () async {
+        await choose(phone, 5, shareAll: false, offline: true);
+        for (final network in [
+          // Still waiting to be sent.
+          Profiles(fs, onWrite: {_me: 'unavailable'}),
+          fs,
+        ]) {
+          await phone.open(network);
+          await phone.app.addSubscription(sub('gym', chosenAt: time(1)));
+          await settle();
+          expect(await isVisible(), isFalse);
+          expect(phone.gym.householdVisible, isFalse);
+          await phone.app.deleteSubscription('gym');
+          await settle();
+          await phone.close();
+        }
+      });
+
+      test('says nothing of what someone else splits with me', () async {
+        await choose(tablet, 5, shareAll: false);
+        final copy = sub('gym')..ownerUid = _member;
+        await tablet.subs.put('gym', copy);
+        await tablet.open(fs);
+        expect((await gymDoc())['sharedWithAll'], isTrue);
+      });
+
+      test('leaves alone what was chosen later for a single sub', () async {
+        await choose(phone, 5, shareAll: false);
+        final shown = sub('gym', chosenAt: time(7));
+        await cloud().doc('gym').set(shown.toJson());
+        // From a backup restored before signing in.
+        await tablet.subs.put('gym', shown..ownerUid = null);
+        await tablet.open(fs);
+        expect(tablet.gym.householdVisible, isTrue);
+        expect(await isVisible(), isTrue);
+      });
+
+      test('counts for a sub added where it had not arrived yet', () async {
+        await choose(tablet, 1, shareAll: true);
+        await choose(phone, 5, shareAll: false);
+        await tablet.open(Offline(fs));
+        await addGym(tablet, 6);
+        expect(tablet.gym.householdVisible, isTrue);
+        await tablet.close();
+        await tablet.open(fs, profileArrives: false);
+        expect(await isVisible(), isFalse);
+        expect(tablet.gym.householdVisible, isFalse);
+      });
+
+      test('counts for a sub added before it was sent', () async {
+        await choose(tablet, 1, shareAll: true);
+        await choose(phone, 5, shareAll: false, offline: true);
+        await tablet.open(fs);
+        await addGym(tablet, 6);
+        expect(await isVisible(), isTrue);
+        await tablet.close();
+        await phone.open(fs);
+        expect(await isVisible(), isFalse);
+      });
+
+      test('leaves a new sub as the user chose or saw it', () async {
+        for (final (chosen, forAll, visible) in [
+          (true, false, true),
+          (false, true, false),
+          // The form said that only they can see it.
+          (null, true, false),
+        ]) {
+          await choose(tablet, 1, shareAll: !forAll);
+          await choose(phone, 5, shareAll: forAll);
+          await tablet.open(Offline(fs), shareAll: !forAll);
+          await addGym(tablet, 6, chosen: chosen);
+          await tablet.close();
+          await tablet.open(fs);
+          expect(await isVisible(), visible, reason: '$chosen $forAll');
+          await tablet.app.deleteSubscription('gym');
+          await settle();
+          await tablet.close();
+          await profile().set({'householdId': 'h'});
+          phone = await _Phone.create('phone $chosen $forAll');
+          tablet = await _Phone.create('tablet $chosen $forAll');
+        }
+      });
     });
 
     test('is on the server before a household is joined', () async {

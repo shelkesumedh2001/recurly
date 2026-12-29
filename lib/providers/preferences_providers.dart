@@ -132,6 +132,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   }
 
   Future<void> setHouseholdShareAll(bool shareAll) async {
+    if (state.householdShareAll == shareAll) return;
     await updatePreferences(state.copyWith(householdShareAll: shareAll));
   }
 

@@ -87,7 +87,8 @@ MergedSubscription mergeVersions({
         const <Map<String, dynamic>>[])
       if (!former.contains(e['uid'])) e,
   ];
-  var sharing = isCopy ? remote.sharing : _later(mine.sharing, remote.sharing);
+  var sharing =
+      isCopy ? remote.sharing : laterChoice(mine.sharing, remote.sharing);
   // Splitting a private sub made it visible, so then it isn't a choice.
   var fromBefore = mine.sharingFromBefore &&
       remote.sharingFromBefore &&
@@ -101,8 +102,10 @@ MergedSubscription mergeVersions({
       _ => mine.sharedWithAll ? remote.sharing : mine.sharing,
     };
   }
-  if (forAll != null && !remote.createdAt.isAfter(forAll.at!)) {
-    sharing = _later(forAll, sharing);
+  if (forAll != null &&
+      (!remote.createdAt.isAfter(forAll.at!) ||
+          _followsEarlier(sharing, remote, forAll))) {
+    sharing = laterChoice(forAll, sharing);
     fromBefore = false;
   }
   final sub = (localIsLater ? mine : remote).copyWith(
@@ -135,13 +138,16 @@ bool _sameEntries(Subscription a, Subscription b) =>
 bool _isOwnedBy(String uid, Subscription sub) =>
     sub.ownerUid == null || sub.ownerUid == uid;
 
-/// The choice that counts, of two.
-SharingChoice _later(SharingChoice a, SharingChoice b) {
-  final timeA = a.at;
-  final timeB = b.at;
-  if (timeA == null || timeB == null) return timeA == null ? b : a;
-  if (timeA.isAtSameMomentAs(timeB)) return a.withAll ? b : a;
-  return timeA.isAfter(timeB) ? a : b;
+/// Whether [sub] was added after the choice [forAll], on a device that hadn't
+/// heard of it: its own then is an earlier one for all subs, from before it
+/// existed.
+bool _followsEarlier(
+  SharingChoice sharing,
+  Subscription sub,
+  SharingChoice forAll,
+) {
+  final at = sharing.at;
+  return at != null && at.isBefore(sub.createdAt) && at.isBefore(forAll.at!);
 }
 
 /// Whether the document [data] says about who sees [sub] what [sub] does.

@@ -4,11 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/sync_status.dart';
+import '../services/account_ledger.dart';
 import '../services/currency_service.dart';
 import '../services/sync_service.dart';
 import 'auth_providers.dart';
 import 'currency_providers.dart';
 import 'household_providers.dart';
+import 'preferences_providers.dart';
 import 'subscription_providers.dart';
 
 /// Provider for the sync service singleton
@@ -76,6 +78,34 @@ final syncInitProvider = Provider<void>((ref) {
     // Invalidate to trigger UI rebuild with rates
     ref.invalidate(exchangeRatesProvider);
   });
+});
+
+/// Keeps what the user lets their household see the same on all their devices:
+/// new subs start with it.
+final sharingChoiceSyncProvider = Provider<void>((ref) {
+  final uid = ref.watch(currentFirebaseUserProvider)?.uid;
+  final profile = ref.watch(currentUserProfileProvider).value;
+  if (uid == null || profile == null || profile.uid != uid) return;
+
+  final syncService = ref.watch(syncServiceProvider);
+  final preferences = ref.read(preferencesProvider.notifier);
+  final setting = ref.read(preferencesProvider).householdShareAll;
+  bool sharesAll() => AccountLedger().sharesAll(uid, setting: setting);
+
+  Future<void> settle() async {
+    await syncService.settleSharingChoice(
+      uid,
+      profile.sharing,
+      // Versions before 1.1.0 kept it on the device only. As it starts with
+      // "all", anything else was chosen.
+      chosenBefore: profile.householdId != null && !sharesAll() ? false : null,
+    );
+    if (syncService.currentUid != uid) return;
+    final shareAll = sharesAll();
+    if (shareAll != setting) await preferences.setHouseholdShareAll(shareAll);
+  }
+
+  unawaited(settle());
 });
 
 /// Reactive household sync provider — (re)initializes when my householdId

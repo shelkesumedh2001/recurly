@@ -12,6 +12,20 @@ part 'subscription.g.dart';
 /// with, and when it was made. See [Subscription.sharingChosenAt].
 typedef SharingChoice = ({bool withAll, DateTime? at});
 
+/// The time of a choice that was never made, or made before 1.1.0, which
+/// didn't note when: earlier than any other.
+final DateTime neverChosen = DateTime.utc(2020).toLocal();
+
+/// The choice that counts, of two: the later one. Of two from the same moment,
+/// the one to hide the sub.
+SharingChoice laterChoice(SharingChoice a, SharingChoice b) {
+  final timeA = a.at;
+  final timeB = b.at;
+  if (timeA == null || timeB == null) return timeA == null ? b : a;
+  if (timeA.isAtSameMomentAs(timeB)) return a.withAll ? b : a;
+  return timeA.isAfter(timeB) ? a : b;
+}
+
 @HiveType(typeId: 0)
 class Subscription extends HiveObject { // For recently deleted feature
 
@@ -256,7 +270,8 @@ class Subscription extends HiveObject { // For recently deleted feature
   @HiveField(28)
   final bool sharedWithAll;
 
-  /// When [sharedWithAll] was chosen; the later choice counts. Null for a sub
+  /// When [sharedWithAll] was chosen; the later choice counts. If it was for
+  /// all subs at once, that can be before this one was added. Null for a sub
   /// that is shared since before 1.1.0, as any choice made since is later.
   ///
   /// Not [updatedAt]: that says when something else was changed, on a device

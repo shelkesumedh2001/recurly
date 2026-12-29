@@ -994,6 +994,9 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
               _selectedCategory != _initialCategory,
         );
       } else {
+        final sharing = ref
+            .read(subscriptionProvider.notifier)
+            .sharingOfNew(chosen: _shareChoice);
         subscription = Subscription(
           id: const Uuid().v4(),
           name: _nameController.text.trim(),
@@ -1014,8 +1017,8 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           notes: notes,
           customCategoryId:
               _selectedCategory.isCustom ? _selectedCategory.id : null,
-          sharedWithAll: _householdVisible,
-          sharingChosenAt: clock.now(),
+          sharedWithAll: sharing.withAll,
+          sharingChosenAt: sharing.at,
         );
       }
 

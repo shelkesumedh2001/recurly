@@ -260,9 +260,14 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   /// Copies of other members' subs are left alone.
   Future<void> applyHouseholdVisibility({required bool shareAll}) async {
     final uid = _ref.read(currentFirebaseUserProvider)?.uid;
-    final now = clock.now();
+    final previous = uid == null ? null : AccountLedger().sharingChoice(uid);
+    final now = userTime(previous: previous?.at);
     if (uid != null) {
       await AccountLedger().setSharingChoice(uid, (withAll: shareAll, at: now));
+      final choice = AccountLedger().sharingChoice(uid);
+      if (choice != null) {
+        unawaited(SyncService().uploadSharingChoice(uid, choice));
+      }
     }
     final hidden = <String>{};
     final updated = await _databaseService.updateWhere((sub) {
@@ -295,6 +300,20 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     await loadSubscriptions();
   }
 
+  /// Who sees a new sub: as [chosen] for it, or else as all others.
+  ///
+  /// Then it follows the choice made for those, with the time of that one. A
+  /// later choice, made on a device this one hasn't heard from, counts for the
+  /// new sub, too. But the user is told if only they can see it, so that stays.
+  SharingChoice sharingOfNew({bool? chosen}) {
+    final withAll =
+        chosen ?? _ref.read(preferencesProvider).householdShareAll;
+    if (chosen != null || !withAll) return (withAll: withAll, at: clock.now());
+    final uid = _ref.read(currentFirebaseUserProvider)?.uid;
+    final forAll = uid == null ? null : AccountLedger().sharingChoice(uid);
+    return (withAll: true, at: forAll?.at ?? neverChosen);
+  }
+
   /// Versions before 1.1.0 made a private sub visible to split it, without a
   /// note that it was private. With "only the ones I split", that is what it
   /// goes back to.
@@ -302,8 +321,13 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   /// Also needed before a sync ([upload] false, as that uploads the result):
   /// once a member has left, only this device knows of the split.
   Future<void> settleOldSplits({bool upload = true}) async {
-    if (_ref.read(preferencesProvider).householdShareAll) return;
     final uid = _ref.read(currentFirebaseUserProvider)?.uid;
+    final setting = _ref.read(preferencesProvider).householdShareAll;
+    if (uid == null
+        ? setting
+        : AccountLedger().sharesAll(uid, setting: setting)) {
+      return;
+    }
     final settled = await _databaseService.updateWhere(
       // Without an owner: about to be put under this account.
       (sub) => (sub.ownerUid ?? uid) == uid &&

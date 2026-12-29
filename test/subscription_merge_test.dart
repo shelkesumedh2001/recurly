@@ -103,6 +103,21 @@ void main() {
       expect(merged(-1000000).sub.sharedWithAll, isTrue);
     });
 
+    test('a choice for all subs covers a later one that follows another', () {
+      for (final (chosen, visible) in [(3, false), (9, true)]) {
+        final remote = _sub(chosen: chosen).copyWith(createdAt: _at(8));
+        final merged = mergeVersions(
+          uid: _me,
+          local: remote,
+          remote: remote,
+          remoteData: remote.toJson(),
+          forAll: (withAll: false, at: _at(5)),
+        );
+        expect(merged.sub.sharedWithAll, visible, reason: '$chosen');
+        expect(merged.changesRemote, !visible);
+      }
+    });
+
     test('nothing to do when both are the same', () {
       for (final sub in [
         _sub(),
