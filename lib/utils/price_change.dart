@@ -16,6 +16,18 @@ class PriceChange {
   double? get percent => from > 0 ? (to - from) / from * 100 : null;
 }
 
+/// What [sub] costs since its last price change. A change made once its trial
+/// was over is one of the recurring price.
+double priceSinceLastChange(Subscription sub) {
+  final changedAt =
+      DateTime.tryParse(sub.lastPriceChange?['date'] as String? ?? '');
+  final end = sub.trialEndDate;
+  if (!sub.isFreeTrial || changedAt == null || end == null) return sub.price;
+  return changedAt.isBefore(DateTime(end.year, end.month, end.day))
+      ? sub.price
+      : sub.chargePerRenewal;
+}
+
 /// The last price change of [sub], or null when the old price was in another
 /// currency and the exchange rate is missing.
 PriceChange? lastPriceChangeOf(
@@ -31,5 +43,5 @@ PriceChange? lastPriceChangeOf(
     to: sub.currency,
     rates: rates,
   );
-  return from == null ? null : PriceChange(from: from, to: sub.price);
+  return from == null ? null : PriceChange(from: from, to: priceSinceLastChange(sub));
 }

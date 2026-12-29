@@ -213,7 +213,7 @@ class _PriceChangeCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '$oldText → ${subscription.formatAmount(subscription.price)}',
+                  '$oldText → ${subscription.formatAmount(priceSinceLastChange(subscription))}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                   ),

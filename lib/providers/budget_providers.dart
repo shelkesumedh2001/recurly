@@ -139,9 +139,15 @@ final displayBudgetProvider = Provider<DisplayBudget>(
   ),
 );
 
+/// The limits to compare spending with: none until they are converted.
+final _comparableBudgetProvider = Provider<BudgetSettings>((ref) {
+  final (:settings, :converted) = ref.watch(displayBudgetProvider);
+  return converted ? settings : BudgetSettings();
+});
+
 /// Budget usage percentage provider (0.0 to 1.0+)
 final budgetUsageProvider = Provider<double?>((ref) {
-  final settings = ref.watch(displayBudgetProvider).settings;
+  final settings = ref.watch(_comparableBudgetProvider);
   final totalSpend = ref.watch(convertedTotalSpendProvider);
 
   if (!settings.hasBudget) return null;
@@ -152,7 +158,7 @@ final budgetUsageProvider = Provider<double?>((ref) {
 
 /// Budget status provider
 final budgetStatusProvider = Provider<BudgetStatus>((ref) {
-  final settings = ref.watch(displayBudgetProvider).settings;
+  final settings = ref.watch(_comparableBudgetProvider);
   final totalSpend = ref.watch(convertedTotalSpendProvider);
   final budgetService = ref.read(budgetServiceProvider);
 
@@ -161,7 +167,7 @@ final budgetStatusProvider = Provider<BudgetStatus>((ref) {
 
 /// Remaining budget provider
 final remainingBudgetProvider = Provider<double?>((ref) {
-  final settings = ref.watch(displayBudgetProvider).settings;
+  final settings = ref.watch(_comparableBudgetProvider);
   final totalSpend = ref.watch(convertedTotalSpendProvider);
   final budgetService = ref.read(budgetServiceProvider);
 
@@ -170,7 +176,7 @@ final remainingBudgetProvider = Provider<double?>((ref) {
 
 /// Category budget status provider (family)
 final categoryBudgetStatusProvider = Provider.family<BudgetStatus, String>((ref, categoryName) {
-  final settings = ref.watch(displayBudgetProvider).settings;
+  final settings = ref.watch(_comparableBudgetProvider);
   final categorySpend = ref.watch(categorySpendByNameProvider)[categoryName] ?? 0.0;
   final budgetService = ref.read(budgetServiceProvider);
 
@@ -273,7 +279,7 @@ class BudgetForecast {
 }
 
 final budgetForecastProvider = Provider<BudgetForecast?>((ref) {
-  final settings = ref.watch(displayBudgetProvider).settings;
+  final settings = ref.watch(_comparableBudgetProvider);
   if (!settings.hasBudget) return null;
 
   final subscriptions = ref.watch(subscriptionProvider).value ?? [];

@@ -7,6 +7,7 @@ import '../models/custom_category.dart';
 import '../models/subscription.dart';
 import '../models/sync_status.dart';
 import '../utils/split_copies.dart';
+import '../utils/sync_time.dart';
 import 'account_ledger.dart';
 import 'category_sync.dart';
 import 'custom_category_service.dart';
@@ -365,7 +366,7 @@ class SyncService {
     for (final sub in _db.getAllSubscriptions()) {
       if (!sub.splitMadeVisible || sub.ownerUid != uid) continue;
       if (sub.splitWith?.isNotEmpty ?? false) continue;
-      final hidden = sub.withoutSplit(updatedAt: DateTime.now());
+      final hidden = sub.withoutSplit(updatedAt: justAfter(_timeOf(sub)));
       await _db.updateSubscription(hidden);
       remoteDataChangeTicker.value++;
       await pushSubscription(uid, hidden);
@@ -383,7 +384,6 @@ class SyncService {
         .where('householdVisible', isEqualTo: true)
         .get(const GetOptions(source: Source.server))
         .timeout(const Duration(seconds: 10));
-    final now = DateTime.now();
     final batch = _firestore.batch();
     var count = 0;
     for (final doc in visible.docs) {
@@ -393,7 +393,7 @@ class SyncService {
       if (owner != null && owner != uid) continue;
       batch.update(doc.reference, {
         'householdVisible': false,
-        'updatedAt': now.toUtc().toIso8601String(),
+        'updatedAt': justAfterDoc(data).toUtc().toIso8601String(),
       });
       count++;
     }
@@ -500,7 +500,7 @@ class SyncService {
   /// On failure (usually offline) the push is queued in [SyncQueue] and
   /// replayed by [drainPendingOps] once Firestore is reachable again.
   ///
-  /// [setsVisibility]: see [_pushToRemote].
+  /// [setsVisibility]: this is the user's choice of who sees the sub.
   Future<void> pushSubscription(
     String uid,
     Subscription sub, {
@@ -509,10 +509,10 @@ class SyncService {
     final session = _session;
     final queue = SyncQueue();
     final waiting = queue.opFor(uid, sub.id);
-    final choosesVisibility =
-        setsVisibility || (waiting?.setsVisibility ?? false);
+    final sharedWithAll =
+        setsVisibility ? sub.sharedWithAll : waiting?.sharedWithAll;
     try {
-      await _pushToRemote(uid, sub, setsVisibility: choosesVisibility);
+      await _pushToRemote(uid, sub, sharedWithAll: sharedWithAll);
       // Replaces whatever was waiting for this sub.
       if (waiting != null) await queue.remove(waiting);
       if (session != _session) return;
@@ -523,13 +523,22 @@ class SyncService {
       unawaited(drainPendingOps(uid));
     } catch (e) {
       debugPrint('Push subscription error: $e');
-      if (_supersededSince(uid, sub.id, waiting)) return;
+      if (_supersededSince(uid, sub.id, waiting)) {
+        if (sharedWithAll != null) {
+          await queue.addSharingChoice(
+            uid,
+            sub.id,
+            sharedWithAll: sharedWithAll,
+          );
+        }
+        return;
+      }
       await queue.enqueuePush(
         uid,
         sub.id,
         // Signed out meanwhile: another account may take over this device.
         data: session == _session ? null : sub.toJson(),
-        setsVisibility: choosesVisibility,
+        sharedWithAll: sharedWithAll,
       );
       if (session != _session) return;
       _handleSyncError(e);
@@ -540,7 +549,8 @@ class SyncService {
   /// Take everyone who isn't in [members] off the split of my sub [id].
   ///
   /// Only the split changes, on the newest version there is: this device's
-  /// may be out of date. Fails when offline; the local copy then keeps the
+  /// may be out of date. A choice of who sees the sub that is still waiting
+  /// to be uploaded counts as well. Fails when offline; the local copy then keeps the
   /// split too, so the next split sync tries again.
   Future<void> _removeFormerMembers(
     String uid,
@@ -554,7 +564,6 @@ class SyncService {
         .doc(uid)
         .collection('subscriptions')
         .doc(id);
-    DateTime timeOf(Subscription sub) => sub.updatedAt ?? sub.createdAt;
     final unverified = _ledger.unverified.contains(id);
 
     final result =
@@ -562,38 +571,60 @@ class SyncService {
       final doc = await tx.get(ref);
       final remote = doc.exists ? _parse(doc) : null;
       if (remote == null) return null;
-      final newest = timeOf(remote).isAfter(timeOf(local)) ||
-              unverified && isCopyAtShare(local, remote)
+      final remoteIsNewer = _timeOf(remote).isAfter(_timeOf(local));
+      final newest = remoteIsNewer || unverified && isCopyAtShare(local, remote)
           ? remote
           : local;
       final kept = [
         for (final e in remote.splitWith ?? const <Map<String, dynamic>>[])
           if (members.contains(e['uid'])) e,
       ];
-      final now = DateTime.now();
+      final time = justAfter(_timeOf(remoteIsNewer ? remote : local));
       final split = newest.copyWith(
         splitWith: kept,
         splitMadeVisible: remote.splitMadeVisible,
         householdVisible: remote.householdVisible,
-        updatedAt: now,
+        updatedAt: time,
       );
-      final changed = kept.isEmpty ? split.withoutSplit(updatedAt: now) : split;
+      final changed = _withSharingChoice(
+        kept.isEmpty ? split.withoutSplit(updatedAt: time) : split,
+        _validChoice(SyncQueue().opFor(uid, id)?.sharedWithAll, newest),
+      );
       tx.set(ref, changed.toJson(), SetOptions(merge: true));
       return changed;
     }).timeout(const Duration(seconds: 10));
 
     final current = _db.getSubscriptionById(id);
     // Changed or deleted here meanwhile: uploading that sorts it out.
-    if (current == null || timeOf(current) != timeOf(local)) return;
+    if (current == null || _timeOf(current) != _timeOf(local)) return;
     if (result != null) {
       await _db.updateSubscription(result);
     } else {
       // Not in the account (any more): the merge decides what becomes of it.
       await _db.updateSubscription(
-        current.withoutSplit(updatedAt: timeOf(current)),
+        current.withoutSplit(updatedAt: _timeOf(current)),
       );
     }
     remoteDataChangeTicker.value++;
+  }
+
+  static DateTime _timeOf(Subscription sub) => sub.updatedAt ?? sub.createdAt;
+
+  /// [choice] of who sees the sub, if it still counts for [newest]. Hiding
+  /// always does; showing it to everyone doesn't once [newest] is private.
+  static bool? _validChoice(bool? choice, Subscription newest) =>
+      choice == true && !newest.sharedWithAll ? null : choice;
+
+  /// [sub] shown to the whole household or not, as the user chose. A split
+  /// sub stays visible for its split. Returns [sub] itself when that is so.
+  static Subscription _withSharingChoice(Subscription sub, bool? sharedWithAll) {
+    if (sharedWithAll == null) return sub;
+    final isSplit = sub.splitWith?.isNotEmpty ?? false;
+    final visible = sharedWithAll || isSplit;
+    final forSplit = !sharedWithAll && isSplit;
+    return sub.householdVisible == visible && sub.splitMadeVisible == forSplit
+        ? sub
+        : sub.copyWith(householdVisible: visible, splitMadeVisible: forSplit);
   }
 
   /// Whether something newer was queued for the sub than [waiting], which was
@@ -613,15 +644,16 @@ class SyncService {
   /// account's split is kept. A sub the account doesn't have yet can't be
   /// split.
   ///
-  /// That only the split made it visible is kept as well, unless this is the
-  /// user's choice of who sees it ([setsVisibility]).
+  /// That only the split made it visible is kept as well, unless the user
+  /// chose who sees it ([sharedWithAll]). A choice to hide it applies to
+  /// something newer in the account too, which may only be a declined split.
   ///
   /// A transaction, as it fails offline. A plain write would sit in
   /// Firestore's own queue and overwrite newer data later, unchecked.
   Future<void> _pushToRemote(
     String uid,
     Subscription sub, {
-    bool setsVisibility = false,
+    bool? sharedWithAll,
   }) async {
     sub.ownerUid ??= uid;
     final updated = sub.updatedAt ?? sub.createdAt;
@@ -641,10 +673,26 @@ class SyncService {
       if (remote != null &&
           ((remote.updatedAt ?? remote.createdAt).isAfter(updated) ||
               unverified.contains(sub.id) && isCopyAtShare(sub, remote))) {
-        return (deleted: false, sub: remote);
+        final mine = remote.ownerUid == null || remote.ownerUid == uid;
+        final hidden = mine && sharedWithAll == false
+            ? _withSharingChoice(remote, false)
+            : remote;
+        if (identical(hidden, remote)) return (deleted: false, sub: remote);
+        final changed =
+            hidden.copyWith(updatedAt: justAfter(_timeOf(remote)));
+        tx.set(ref, changed.toJson(), SetOptions(merge: true));
+        return (deleted: false, sub: changed);
       }
-      final merged =
-          _withAccountSplit(sub, remote, setsVisibility: setsVisibility);
+      final withSplit =
+          _withAccountSplit(sub, remote, sharedWithAll: sharedWithAll);
+      var merged =
+          _withSharingChoice(withSplit, _validChoice(sharedWithAll, sub));
+      if (!identical(merged, withSplit) &&
+          remote != null &&
+          !updated.isAfter(_timeOf(remote))) {
+        // For other devices, this must be newer than what they have.
+        merged = merged.copyWith(updatedAt: justAfter(updated));
+      }
       tx.set(ref, merged.toJson(), SetOptions(merge: true));
       return identical(merged, sub) ? null : (deleted: false, sub: merged);
     }).timeout(const Duration(seconds: 10));
@@ -685,31 +733,24 @@ class SyncService {
   Subscription _withAccountSplit(
     Subscription sub,
     Subscription? remote, {
-    required bool setsVisibility,
+    required bool? sharedWithAll,
   }) {
     if (remote == null) {
       return sub.splitWith?.isNotEmpty ?? false
-          ? sub.withoutSplit(updatedAt: sub.updatedAt ?? sub.createdAt)
+          ? sub.withoutSplit(updatedAt: _timeOf(sub))
           : sub;
     }
     final split = remote.splitWith ?? const <Map<String, dynamic>>[];
     if (!sameSplit(sub.splitWith, split)) {
-      // The user's choice, applied to the split as it is by now: a split sub
-      // stays visible, any other follows the choice.
-      final public = sub.householdVisible && !sub.splitMadeVisible;
       return sub.copyWith(
         splitWith: split,
         clearSplitWith: split.isEmpty,
-        splitMadeVisible: setsVisibility
-            ? !public && split.isNotEmpty
-            : remote.splitMadeVisible,
-        householdVisible: setsVisibility
-            ? public || split.isNotEmpty
-            : remote.householdVisible,
+        splitMadeVisible: remote.splitMadeVisible,
+        householdVisible: remote.householdVisible,
       );
     }
     if (split.isNotEmpty &&
-        !setsVisibility &&
+        sharedWithAll == null &&
         remote.splitMadeVisible &&
         !sub.splitMadeVisible) {
       return sub.copyWith(splitMadeVisible: true);
@@ -952,7 +993,7 @@ class SyncService {
                 ? kept
                 : local;
             if (sub != null) {
-              await _pushToRemote(uid, sub, setsVisibility: op.setsVisibility);
+              await _pushToRemote(uid, sub, sharedWithAll: op.sharedWithAll);
             }
           }
           await queue.remove(op);
@@ -1152,6 +1193,7 @@ class SyncService {
       return;
     }
     _syncingSplits = true;
+    final session = _session;
     try {
       final plan = planSplitSync(
         myUid: uid,
@@ -1199,7 +1241,7 @@ class SyncService {
           await _removeFormerMembers(uid, sub.id, members);
         } catch (e) {
           debugPrint('Former members not removed (${sub.id}): $e');
-          _scheduleSplitRetry(uid);
+          _scheduleSplitRetry(uid, session);
         }
       }
     } catch (e) {
@@ -1218,10 +1260,13 @@ class SyncService {
 
   Timer? _splitRetryTimer;
 
-  void _scheduleSplitRetry(String uid) {
-    final session = _session;
+  @visibleForTesting
+  Duration splitRetryDelay = const Duration(seconds: 45);
+
+  void _scheduleSplitRetry(String uid, int session) {
+    if (session != _session) return;
     _splitRetryTimer?.cancel();
-    _splitRetryTimer = Timer(const Duration(seconds: 45), () {
+    _splitRetryTimer = Timer(splitRetryDelay, () {
       if (session != _session) return;
       unawaited(
         _membersKnown ? _resyncSplits(uid) : syncSplitsIfNotInHousehold(uid),
@@ -1233,6 +1278,7 @@ class SyncService {
   /// not in a household: a cached profile without `householdId` (fresh
   /// sign-in, stale cache) must not tear down real splits.
   Future<void> syncSplitsIfNotInHousehold(String uid) async {
+    final session = _session;
     try {
       final me = await _firestore
           .collection('users')
@@ -1241,7 +1287,8 @@ class SyncService {
           .timeout(const Duration(seconds: 10));
       if (me.data()?['householdId'] != null) return;
     } catch (e) {
-      debugPrint('Split cleanup skipped (offline?): $e');
+      debugPrint('Split cleanup put off (offline?): $e');
+      _scheduleSplitRetry(uid, session);
       return;
     }
     await syncSplits(uid, members: const {});

@@ -272,14 +272,16 @@ class SettingsScreen extends ConsumerWidget {
 
   Widget _buildBudgetCard(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final settings = ref.watch(displayBudgetProvider).settings;
+    final (:settings, :converted) = ref.watch(displayBudgetProvider);
     final status = ref.watch(budgetStatusProvider);
     final displayCurrency = ref.watch(displayCurrencyProvider);
 
     String subtitle;
     Widget? trailing;
 
-    if (settings.hasBudget) {
+    if (settings.hasBudget && !converted) {
+      subtitle = 'Waiting for exchange rates';
+    } else if (settings.hasBudget) {
       final limit = ref
           .watch(currencyServiceProvider)
           .formatAmount(settings.overallMonthlyBudget!, displayCurrency);

@@ -49,10 +49,19 @@ void main() {
   testWidgets('the limit follows the exchange rate once it is there',
       (tester) async {
     final container = await open(tester);
-    expect(find.widgetWithText(TextField, '1000'), findsOneWidget);
+    // Neither shown as dollars nor open to editing before that.
+    expect(find.textContaining('1000'), findsNothing);
+    expect(find.textContaining('1,000'), findsNothing);
+    final update = find.widgetWithText(FilledButton, 'Update Budget');
+    expect(tester.widget<FilledButton>(update).onPressed, isNull);
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).readOnly,
+      isTrue,
+    );
     container.read(converted.notifier).state = true;
     await tester.pumpAndSettle();
     expect(find.widgetWithText(TextField, '10'), findsOneWidget);
+    expect(tester.widget<FilledButton>(update).onPressed, isNotNull);
   });
 
   testWidgets('a category limit opens only once it is converted',

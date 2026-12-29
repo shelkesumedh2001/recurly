@@ -207,6 +207,9 @@ class Subscription extends HiveObject { // For recently deleted feature
   @HiveField(27)
   bool splitMadeVisible;
 
+  /// Whether the household sees it for more than a split.
+  bool get sharedWithAll => householdVisible && !splitMadeVisible;
+
   /// Whether this subscription has any recorded price changes
   bool get hasPriceHistory => priceHistory != null && priceHistory!.isNotEmpty;
 

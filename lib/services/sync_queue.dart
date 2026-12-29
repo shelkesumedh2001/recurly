@@ -11,7 +11,7 @@ class PendingSyncOp {
     required this.op,
     required this.queuedAt,
     this.data,
-    this.setsVisibility = false,
+    this.sharedWithAll,
     required this.key,
   });
 
@@ -26,8 +26,9 @@ class PendingSyncOp {
   /// account signed in on this device. Null otherwise: the local copy counts.
   final Map<String, dynamic>? data;
 
-  /// Whether the user chose who sees the sub in one of the queued changes.
-  final bool setsVisibility;
+  /// The user's last choice in the queued changes of whether the household
+  /// sees the sub, or null.
+  final bool? sharedWithAll;
 
   /// Where the op is stored.
   final dynamic key;
@@ -82,7 +83,7 @@ class SyncQueue {
     String uid,
     String subId, {
     Map<String, dynamic>? data,
-    bool setsVisibility = false,
+    bool? sharedWithAll,
   }) =>
       _enqueue(
         uid,
@@ -90,9 +91,21 @@ class SyncQueue {
         opPush,
         data: data,
         // Not forgotten when a later change of the sub takes its place.
-        setsVisibility:
-            setsVisibility || (opFor(uid, subId)?.setsVisibility ?? false),
+        sharedWithAll: sharedWithAll ?? opFor(uid, subId)?.sharedWithAll,
       );
+
+  /// Add a choice to the upload already waiting for [subId], if that has none.
+  Future<void> addSharingChoice(
+    String uid,
+    String subId, {
+    required bool sharedWithAll,
+  }) async {
+    final op = opFor(uid, subId);
+    if (op == null || op.op != opPush || op.sharedWithAll != null) return;
+    final raw = _box.get(op.key);
+    if (raw is! Map) return;
+    await _box.put(op.key, {...raw, 'sharedWithAll': sharedWithAll});
+  }
 
   /// Queue a remote hard-delete.
   Future<void> enqueueDelete(String uid, String subId) =>
@@ -103,7 +116,7 @@ class SyncQueue {
     String subId,
     String op, {
     Map<String, dynamic>? data,
-    bool setsVisibility = false,
+    bool? sharedWithAll,
   }) async {
     // Before 1.1.0 the key was the subscription id alone.
     final old = _box.get(subId);
@@ -114,7 +127,7 @@ class SyncQueue {
       'op': op,
       'queuedAt': _clock().toIso8601String(),
       if (data != null) 'data': data,
-      if (setsVisibility) 'setsVisibility': true,
+      if (sharedWithAll != null) 'sharedWithAll': sharedWithAll,
     });
   }
 
@@ -193,7 +206,7 @@ class SyncQueue {
           queuedAt:
               DateTime.tryParse(raw['queuedAt'] as String? ?? '') ?? _clock(),
           data: (raw['data'] as Map?)?.cast<String, dynamic>(),
-          setsVisibility: raw['setsVisibility'] == true,
+          sharedWithAll: raw['sharedWithAll'] as bool?,
         ),
       );
     }

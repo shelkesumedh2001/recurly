@@ -183,7 +183,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
         owner,
         subscription.id,
         data: subscription.toJson(),
-        setsVisibility: setsVisibility,
+        sharedWithAll: setsVisibility ? subscription.sharedWithAll : null,
       );
     }
   }

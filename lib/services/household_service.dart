@@ -5,16 +5,21 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../models/household.dart';
 import '../utils/constants.dart';
+import '../utils/sync_time.dart';
 import 'auth_service.dart';
 import 'sync_service.dart';
 
 /// Service for managing household creation, invites, and membership
 class HouseholdService {
   factory HouseholdService() => _instance;
-  HouseholdService._internal();
+  HouseholdService._internal() : _firestore = FirebaseFirestore.instance;
+
+  @visibleForTesting
+  HouseholdService.withFirestore(this._firestore);
+
   static final HouseholdService _instance = HouseholdService._internal();
 
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFirestore _firestore;
 
   /// Every remote op is capped so a flaky connection surfaces as an error
   /// instead of a spinner that hangs forever (same policy as SyncService).
@@ -318,15 +323,15 @@ class HouseholdService {
           // Own subscription — clear splitWith if present
           final splitWith = data['splitWith'] as List<dynamic>?;
           if (splitWith != null && splitWith.isNotEmpty) {
-            // updatedAt so my other devices' last-write-wins listener
-            // takes the cleared split.
+            // Just newer, so that my other devices take the cleared split
+            // but a change still to be uploaded isn't lost to it.
             writes.add((b) => b.update(doc.reference, {
                   'splitWith': FieldValue.delete(),
                   if (data['splitMadeVisible'] == true) ...{
                     'householdVisible': false,
                     'splitMadeVisible': false,
                   },
-                  'updatedAt': DateTime.now().toUtc().toIso8601String(),
+                  'updatedAt': justAfterDoc(data).toUtc().toIso8601String(),
                 }),);
           }
         }

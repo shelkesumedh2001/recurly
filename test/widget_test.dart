@@ -26,6 +26,7 @@ import 'package:monthglass/services/preferences_service.dart';
 import 'package:monthglass/services/sync_service.dart';
 import 'package:monthglass/services/theme_service.dart';
 import 'package:monthglass/utils/constants.dart';
+import 'package:monthglass/utils/price_change.dart';
 import 'package:monthglass/utils/spend_history.dart';
 import 'package:monthglass/widgets/add_subscription_sheet.dart';
 
@@ -647,6 +648,7 @@ void main() {
         final saved = DatabaseService().getSubscriptionById(sub.id)!;
         expect(priceOn(saved, today).price, 10);
         expect(priceOn(saved, DateTime(2026, 9)).price, 15);
+        expect(priceSinceLastChange(saved), 15);
       });
     });
 

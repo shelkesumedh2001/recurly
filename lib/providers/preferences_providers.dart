@@ -23,8 +23,15 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
 
   /// Update preferences and persist
   Future<void> updatePreferences(AppPreferences preferences) async {
-    await _preferencesService.updatePreferences(preferences);
+    // Before the write: a second change made during it builds on this one.
+    final before = state;
     state = preferences;
+    try {
+      await _preferencesService.updatePreferences(preferences);
+    } catch (_) {
+      if (mounted && identical(state, preferences)) state = before;
+      rethrow;
+    }
   }
 
   /// Toggle master notifications switch

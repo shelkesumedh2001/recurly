@@ -124,6 +124,14 @@ void main() {
       expect(container().read(displayCurrencyProvider), 'EUR');
     });
 
+    test('survives another setting changed while it is being saved', () async {
+      final c = container()..read(preferencesProvider);
+      c.read(displayCurrencyProvider.notifier).setCurrency('EUR');
+      await c.read(preferencesProvider.notifier).completeOnboarding();
+      final saved = PreferencesService().getPreferences();
+      expect((saved.displayCurrency, saved.onboardingComplete), ('EUR', true));
+    });
+
     test('a chosen one is not replaced by the subscriptions\' own', () async {
       final c = container()
         ..read(displayCurrencyProvider.notifier).setCurrency('EUR');

@@ -25,21 +25,20 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
   @override
   void initState() {
     super.initState();
-    final budget =
-        ref.read(displayBudgetProvider).settings.overallMonthlyBudget;
-    if (budget != null) _overallBudgetController.text = _editable(budget);
+    _overallBudgetController.text = _limitText(ref.read(displayBudgetProvider));
     // The exchange rate may arrive while this is open. What the user has
     // typed stays.
     ref.listenManual(displayBudgetProvider, (before, now) {
-      String textOf(DisplayBudget? b) {
-        final amount = b?.settings.overallMonthlyBudget;
-        return amount == null ? '' : _editable(amount);
-      }
-
-      if (_overallBudgetController.text == textOf(before)) {
-        _overallBudgetController.text = textOf(now);
+      if (_overallBudgetController.text == _limitText(before)) {
+        _overallBudgetController.text = _limitText(now);
       }
     });
+  }
+
+  /// The monthly limit for its text field: empty until it is converted.
+  static String _limitText(DisplayBudget? budget) {
+    final amount = budget?.settings.overallMonthlyBudget;
+    return amount == null || !budget!.converted ? '' : _editable(amount);
   }
 
   /// [amount] for a text field: no needless ".00", but never without cents
@@ -62,7 +61,10 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final settings = ref.watch(displayBudgetProvider).settings;
+    final (:settings, :converted) = ref.watch(displayBudgetProvider);
+    // The limits are still in another currency: neither shown nor edited.
+    final waiting = settings.hasAnyLimit && !converted;
+    final limitWaits = waiting && settings.hasBudget;
     final budgetStatus = ref.watch(budgetStatusProvider);
     final usage = ref.watch(budgetUsageProvider);
     final remaining = ref.watch(remainingBudgetProvider);
@@ -85,7 +87,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             // Current Status Card
-            if (settings.hasBudget) ...[
+            if (settings.hasBudget && !waiting) ...[
               _buildStatusCard(
                 context,
                 settings,
@@ -121,6 +123,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
                   children: [
                     TextField(
                       controller: _overallBudgetController,
+                      readOnly: limitWaits,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       inputFormatters: [
                         FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
@@ -129,6 +132,9 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
                         labelText: 'Budget Amount',
                         prefixText: '$currencySymbol ',
                         hintText: '0.00',
+                        helperText: limitWaits
+                            ? 'Waiting for exchange rates to convert it'
+                            : null,
                         suffixIcon: settings.hasBudget
                             ? IconButton(
                                 tooltip: 'Clear budget',
@@ -146,7 +152,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton(
-                        onPressed: _saveBudget,
+                        onPressed: limitWaits ? null : _saveBudget,
                         child: Text(
                           settings.hasBudget ? 'Update Budget' : 'Set Budget',
                         ),
@@ -250,6 +256,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
                 categoryBudget,
                 hasSpend,
                 currencySymbol,
+                waiting: waiting,
               );
             }),
 
@@ -432,8 +439,9 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
     double spend,
     double? budget,
     bool hasSpend,
-    String currencySymbol,
-  ) {
+    String currencySymbol, {
+    required bool waiting,
+  }) {
     final theme = Theme.of(context);
     final hasBudget = budget != null && budget > 0;
 
@@ -457,7 +465,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
         ),
         subtitle: hasSpend || hasBudget
             ? Text(
-                hasBudget
+                hasBudget && !waiting
                     ? '${_money(spend)} / ${_money(budget)}'
                     : '${_money(spend)} spent',
               )

@@ -859,7 +859,9 @@ class ExportService {
                             sub.currency,
                       ),
                     ),
-                    _buildTableCell(_formatPdfAmount(sub.price, sub.currency)),
+                    _buildTableCell(
+                      _formatPdfAmount(priceSinceLastChange(sub), sub.currency),
+                    ),
                     _buildTableCell(
                       changePercent == null
                           ? '-'
