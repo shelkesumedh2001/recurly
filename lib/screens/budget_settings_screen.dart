@@ -56,8 +56,8 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen>
 
   @override
   bool get hasUnsavedInput =>
-      _overallBudgetController.text !=
-      _limitText(ref.read(displayBudgetProvider));
+      double.tryParse(_overallBudgetController.text) !=
+      double.tryParse(_limitText(ref.read(displayBudgetProvider)));
 
   @override
   void dispose() {
@@ -72,6 +72,8 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen>
     // The limits are still in another currency: neither shown nor edited.
     final waiting = settings.hasAnyLimit && !converted;
     final limitWaits = waiting && settings.hasBudget;
+    // Nor is there anything to compare them with while prices can't be converted.
+    final spendWaits = ref.watch(awaitingRatesProvider);
     final budgetStatus = ref.watch(budgetStatusProvider);
     final usage = ref.watch(budgetUsageProvider);
     final remaining = ref.watch(remainingBudgetProvider);
@@ -94,7 +96,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen>
           padding: const EdgeInsets.all(16),
           children: [
             // Current Status Card
-            if (settings.hasBudget && !waiting) ...[
+            if (settings.hasBudget && !waiting && !spendWaits) ...[
               _buildStatusCard(
                 context,
                 settings,
@@ -264,6 +266,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen>
                 hasSpend,
                 currencySymbol,
                 waiting: waiting,
+                spendWaits: spendWaits,
               );
             }),
 
@@ -448,6 +451,7 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen>
     bool hasSpend,
     String currencySymbol, {
     required bool waiting,
+    required bool spendWaits,
   }) {
     final theme = Theme.of(context);
     final hasBudget = budget != null && budget > 0;
@@ -472,9 +476,12 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen>
         ),
         subtitle: hasSpend || hasBudget
             ? Text(
-                hasBudget && !waiting
-                    ? '${_money(spend)} / ${_money(budget)}'
-                    : '${_money(spend)} spent',
+                switch ((hasBudget && !waiting, spendWaits)) {
+                  (true, false) => '${_money(spend)} / ${_money(budget!)}',
+                  (true, true) => 'Limit ${_money(budget!)}',
+                  (false, false) => '${_money(spend)} spent',
+                  (false, true) => 'Waiting for exchange rates',
+                },
               )
             : const Text('No subscriptions'),
         trailing: TextButton(

@@ -216,7 +216,17 @@ void main() {
     await tapReminder();
     expect(find.text('250'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).first, '');
+    // The same amount as is saved, however it is written.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(BudgetSettingsScreen)),
+    );
+    await tester.runAsync(
+      () => container
+          .read(budgetSettingsProvider.notifier)
+          .setOverallBudget(250),
+    );
+    await tester.pump();
+    await tester.enterText(find.byType(TextField).first, '250.00');
     await tapReminder();
     expect(find.byType(BudgetSettingsScreen), findsNothing);
   });

@@ -11,7 +11,10 @@ void main() {
   final converted = StateProvider<bool>((ref) => false);
 
   /// Limits of ₹1000 in total and ₹1000 for the first category; ₹100 = $1.
-  Future<ProviderContainer> open(WidgetTester tester) async {
+  Future<ProviderContainer> open(
+    WidgetTester tester, {
+    bool awaitingRates = false,
+  }) async {
     late String category;
     final container = ProviderContainer(
       overrides: [
@@ -29,9 +32,13 @@ void main() {
             converted: done,
           );
         }),
-        awaitingRatesProvider.overrideWithValue(false),
-        convertedTotalSpendProvider.overrideWithValue(0),
-        categorySpendByNameProvider.overrideWithValue(const {}),
+        awaitingRatesProvider.overrideWithValue(awaitingRates),
+        convertedTotalSpendProvider.overrideWithValue(awaitingRates ? 777 : 0),
+        categorySpendByNameProvider.overrideWith(
+          (ref) => {
+            if (awaitingRates) ref.read(allCategoriesProvider).first.name: 777,
+          },
+        ),
       ],
     );
     addTearDown(container.dispose);
@@ -63,6 +70,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(TextField, '10'), findsOneWidget);
     expect(tester.widget<FilledButton>(update).onPressed, isNotNull);
+  });
+
+  testWidgets('spending without exchange rates is not shown as dollars',
+      (tester) async {
+    final container = await open(tester, awaitingRates: true);
+    container.read(converted.notifier).state = true;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('777'), findsNothing);
+    expect(find.text(r'Limit $10.00'), findsOneWidget);
+    expect(find.text('No Budget Set'), findsNothing);
+    // The limit itself can be changed.
+    expect(find.widgetWithText(TextField, '10'), findsOneWidget);
   });
 
   testWidgets('a category limit opens only once it is converted',
