@@ -18,6 +18,14 @@ WindowClass windowClassFor(double width) {
 WindowClass windowClassOf(BuildContext context) =>
     windowClassFor(MediaQuery.sizeOf(context).width);
 
+/// How much larger than usual the reader has made small text: 1 by default,
+/// 2 at most.
+double textScaleOf(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(10) / 10;
+
+/// Whether text is so large that things that share a line need one each.
+bool isLargeText(BuildContext context) => textScaleOf(context) > 1.25;
+
 /// Widest a single column of text and cards should get. Past this, lines
 /// get hard to read and cards look stretched.
 const double kReadableWidth = 640;

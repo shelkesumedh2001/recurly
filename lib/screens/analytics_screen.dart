@@ -388,27 +388,32 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
         ),
         const SizedBox(height: 12),
         // Secondary stats
-        Row(
-          children: [
-            Expanded(
-              child: _buildStatCard(
-                theme,
-                label: 'Yearly',
-                value: currencyService.formatAmount(yearly, displayCurrency),
-                color: AppTokens.of(context).success,
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _buildStatCard(
+                  theme,
+                  label: 'Yearly',
+                  value: currencyService.formatAmount(yearly, displayCurrency),
+                  color: AppTokens.of(context).success,
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildStatCard(
-                theme,
-                label: 'Daily average',
-                value:
-                    currencyService.formatAmount(monthly / 30, displayCurrency),
-                color: theme.colorScheme.tertiary,
+              const SizedBox(width: 12),
+              Expanded(
+                child: _buildStatCard(
+                  theme,
+                  label: 'Daily average',
+                  value: currencyService.formatAmount(
+                    monthly / 30,
+                    displayCurrency,
+                  ),
+                  color: theme.colorScheme.tertiary,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );

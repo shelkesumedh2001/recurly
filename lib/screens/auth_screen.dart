@@ -237,8 +237,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                 const SizedBox(height: 24),
 
                 // Toggle sign in/up
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       _isSignUp

@@ -21,6 +21,7 @@ import '../providers/preferences_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../providers/template_providers.dart';
 import '../theme/app_tokens.dart';
+import '../utils/adaptive.dart';
 import '../utils/billing_cycle.dart';
 import '../utils/card_dates.dart';
 import '../utils/constants.dart';
@@ -454,6 +455,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                 // Category
                 DropdownButtonFormField<UnifiedCategory>(
                   initialValue: _selectedCategory,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Category',
                     prefixIcon: Icon(Icons.category_outlined),
@@ -466,7 +468,12 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                         children: [
                           CategoryIcon(category, size: 16),
                           const SizedBox(width: 8),
-                          Text(category.name),
+                          Flexible(
+                            child: Text(
+                              category.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ],
                       ),
                     );
@@ -1310,7 +1317,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                 ),
               ),
               SizedBox(
-                height: 80,
+                height: 62 + 18 * textScaleOf(context),
                 child: ListView.builder(
                   scrollDirection: Axis.horizontal,
                   itemCount: entry.value.length,
@@ -1369,7 +1376,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
         onTap: () => _applyTemplate(template),
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          width: 70,
+          width: 30 + 40 * textScaleOf(context),
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),

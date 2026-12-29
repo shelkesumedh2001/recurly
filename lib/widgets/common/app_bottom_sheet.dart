@@ -9,12 +9,13 @@ Future<T?> showAppSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   String? title,
-  bool isScrollControlled = false,
 }) {
   return showModalBottomSheet<T>(
     context: context,
     backgroundColor: Colors.transparent,
-    isScrollControlled: isScrollControlled,
+    // As tall as it needs to be. Otherwise it stops at 9/16 of the screen,
+    // which cuts it off with large text or in landscape.
+    isScrollControlled: true,
     builder: (sheetContext) {
       final theme = Theme.of(sheetContext);
       return Container(

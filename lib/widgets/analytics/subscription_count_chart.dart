@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../providers/analytics_providers.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/adaptive.dart';
 
 class SubscriptionCountChart extends ConsumerStatefulWidget {
   const SubscriptionCountChart({super.key});
@@ -132,14 +133,14 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
                         ),
                       );
                     },
-                    reservedSize: 30,
+                    reservedSize: 14 + 16 * textScaleOf(context),
                   ),
                 ),
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
                     interval: step,
-                    reservedSize: 32,
+                    reservedSize: 16 + 16 * textScaleOf(context),
                     getTitlesWidget: (double value, TitleMeta meta) {
                       if (value != value.roundToDouble()) return const SizedBox.shrink();
                       return SideTitleWidget(

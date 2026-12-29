@@ -25,7 +25,6 @@ void showRestoreSheet(
 
   showAppSheet<void>(
     context,
-    isScrollControlled: true,
     builder: (sheetContext) {
       final theme = Theme.of(sheetContext);
       return Padding(

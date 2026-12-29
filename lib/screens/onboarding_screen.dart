@@ -32,63 +32,80 @@ class OnboardingScreen extends ConsumerWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'Welcome to Monthglass',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.5,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Set up your currency and theme to get started — you can '
-                  'change both any time in Settings.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                _SectionLabel('Currency', theme: theme),
-                const SizedBox(height: 8),
-                _CurrencyTile(
-                  currency: currency,
-                  fallbackCode: currencyCode,
-                  onTap: () => _showCurrencyPicker(context, ref),
-                ),
-                const SizedBox(height: 20),
-                _SectionLabel('Theme', theme: theme),
-                const SizedBox(height: 12),
+                // All of it scrolls: with large text on a small screen, what
+                // is above the themes can fill it.
                 Expanded(
-                  child: GridView.builder(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: 1.3,
-                    ),
-                    itemCount: allPresets.length,
-                    itemBuilder: (context, index) {
-                      final preset = allPresets[index];
-                      final isSelected = preferences.themePresetId == preset.id;
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Welcome to Monthglass',
+                              style: theme.textTheme.headlineMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Set up your currency and theme to get started '
+                              '— you can change both any time in Settings.',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurface
+                                    .withValues(alpha: 0.65),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            _SectionLabel('Currency', theme: theme),
+                            const SizedBox(height: 8),
+                            _CurrencyTile(
+                              currency: currency,
+                              fallbackCode: currencyCode,
+                              onTap: () => _showCurrencyPicker(context, ref),
+                            ),
+                            const SizedBox(height: 20),
+                            _SectionLabel('Theme', theme: theme),
+                            const SizedBox(height: 12),
+                          ],
+                        ),
+                      ),
+                      SliverPadding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        sliver: SliverGrid.builder(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            childAspectRatio: isLargeText(context) ? 1.15 : 1.3,
+                          ),
+                          itemCount: allPresets.length,
+                          itemBuilder: (context, index) {
+                            final preset = allPresets[index];
+                            final isSelected =
+                                preferences.themePresetId == preset.id;
 
-                      return ThemePreviewCard(
-                        preset: preset,
-                        isSelected: isSelected,
-                        onTap: () {
-                          ref
-                              .read(themePreferencesProvider.notifier)
-                              .setThemePreset(preset.id);
-                        },
-                        customAccentColor: isSelected
-                            ? ThemeService()
-                                .parseHexColor(preferences.customAccentColorHex)
-                            : null,
-                      );
-                    },
+                            return ThemePreviewCard(
+                              preset: preset,
+                              isSelected: isSelected,
+                              onTap: () {
+                                ref
+                                    .read(themePreferencesProvider.notifier)
+                                    .setThemePreset(preset.id);
+                              },
+                              customAccentColor: isSelected
+                                  ? ThemeService().parseHexColor(
+                                      preferences.customAccentColorHex,
+                                    )
+                                  : null,
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 12),

@@ -11,6 +11,7 @@ import '../../providers/currency_providers.dart';
 import '../../providers/subscription_providers.dart';
 import '../../providers/today_provider.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/adaptive.dart';
 import '../../utils/billing_cycle.dart';
 import '../../utils/card_dates.dart';
 import '../../utils/spend_history.dart';
@@ -156,6 +157,7 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
                     color: theme.colorScheme.onSurface,
                   ),
                 ),
+                daysOfWeekHeight: 16 * textScaleOf(context),
                 daysOfWeekStyle: DaysOfWeekStyle(
                   weekdayStyle: theme.textTheme.labelSmall!.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.6),

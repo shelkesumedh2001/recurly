@@ -566,20 +566,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                isInHousehold ? spendViewMode.displayName : 'Monthly spend',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.5,
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                Text(
+                  isInHousehold ? spendViewMode.displayName : 'Monthly spend',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.5,
+                  ),
                 ),
-              ),
-              if (isInHousehold)
-                _buildSpendToggle(context, theme, spendViewMode),
-            ],
+                if (isInHousehold)
+                  _buildSpendToggle(context, theme, spendViewMode),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           // Scale the amount down to stay on a single line when the value is
