@@ -307,6 +307,11 @@ void main() {
     await tester.enterText(find.byType(TextField), 'gym');
     await tester.pump();
     expect(find.byTooltip('Add subscription'), findsOneWidget);
+    // A window this low has it, too.
+    tester.view.physicalSize = const Size(500, 250);
+    await tester.pump();
+    expect(find.byTooltip('Add subscription'), findsOneWidget);
+    tester.view.physicalSize = const Size(800, 360);
     tester.view.viewInsets = const FakeViewPadding(bottom: 230);
     await tester.pump();
     expect(find.byTooltip('Add subscription'), findsNothing);

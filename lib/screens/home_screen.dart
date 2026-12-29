@@ -488,8 +488,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ? null
           : LayoutBuilder(
               // On a turned phone the keyboard leaves so little that the button
-              // would cover the ones of the app bar.
-              builder: (context, page) => page.maxHeight < 200
+              // would cover the ones of the app bar. The page itself doesn't
+              // know of the keyboard, as it is above it.
+              builder: (context, page) => page.maxHeight < 200 &&
+                      View.of(context).viewInsets.bottom > 0
                   ? const SizedBox.shrink()
                   : FloatingActionButton(
                       onPressed: _showAddSubscriptionSheet,
