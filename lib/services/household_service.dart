@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models/household.dart';
 import '../utils/atomically.dart';
 import '../utils/constants.dart';
+import '../utils/error_text.dart';
 import '../utils/subscription_merge.dart';
 import 'auth_service.dart';
 import 'split_service.dart';
@@ -124,6 +125,7 @@ class HouseholdService {
     );
 
     await _atomically((tx) async {
+      await _checkFree(tx, uid);
       tx
         ..set(_household(householdId), household.toJson())
         ..set(_invite(inviteCode), {
@@ -135,6 +137,21 @@ class HouseholdService {
     });
 
     return household;
+  }
+
+  /// Throws when [uid] is in a household other than [joining]. The app may not
+  /// have heard of it yet: a request that seemed to time out can get through.
+  Future<void> _checkFree(
+    Transaction tx,
+    String uid, {
+    String? joining,
+  }) async {
+    final current =
+        (await tx.get(_profile(uid))).data()?['householdId'] as String?;
+    if (current == null || current == joining) return;
+    if (_membersIn((await tx.get(_household(current))).data()).contains(uid)) {
+      throw Exception('You are in a household already. Leave it first.');
+    }
   }
 
   /// Generate a 6-character invite code
@@ -165,6 +182,7 @@ class HouseholdService {
       }
 
       final householdId = invite['householdId'] as String;
+      await _checkFree(tx, uid, joining: householdId);
       final data = (await tx.get(_household(householdId))).data();
       if (data == null) throw Exception('Household not found');
       final household = Household.fromJson({...data, 'id': householdId});
@@ -212,9 +230,6 @@ class HouseholdService {
     if (householdId == null) return;
 
     await _leaveSplits(uid);
-    // Clean up only the caller's own split data
-    // Partner's device will self-cleanup via householdCleanupProvider
-    await cleanupOwnSplitData(uid);
 
     await _atomically((tx) async {
       final household = _household(householdId);
@@ -229,6 +244,8 @@ class HouseholdService {
         'memberNames.$uid': FieldValue.delete(),
       });
     });
+    // Only now: if leaving failed, these splits still stand.
+    await cleanupOwnSplitData(uid);
   }
 
   /// Take [householdId] off the profile of [uid] when the household is gone
@@ -258,12 +275,18 @@ class HouseholdService {
     }
 
     await _leaveSplits(uid);
-    // Clean up only the caller's own split data (we can read our own collections)
-    // Partner's device will self-cleanup via householdCleanupProvider
-    await cleanupOwnSplitData(uid);
 
-    // Clear householdId for OTHER members first, while the household that
-    // allows it is there.
+    try {
+      await _atomically((tx) => _disband(tx, uid, householdId));
+      await cleanupOwnSplitData(uid);
+      return;
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied' && e.code != 'not-found') rethrow;
+      // Someone's profile is gone, or doesn't name this household any more, as
+      // after a disbanding that was cut short. Whose, only they can read.
+    }
+
+    // One after the other, while the household that allows it is there.
     for (final member in _membersIn(household)) {
       if (member == uid) continue;
       try {
@@ -278,13 +301,26 @@ class HouseholdService {
       }
     }
 
-    await _atomically((tx) async {
-      final invite = await _findInvite(tx, household['inviteCode']);
-      tx
-        ..update(_profile(uid), {'householdId': FieldValue.delete()})
-        ..delete(_household(householdId));
-      if (invite != null) tx.delete(invite);
-    });
+    await _atomically(
+      (tx) => _disband(tx, uid, householdId, andMembers: false),
+    );
+    await cleanupOwnSplitData(uid);
+  }
+
+  /// Remove the household, its invite, and it from the profiles.
+  Future<void> _disband(
+    Transaction tx,
+    String uid,
+    String householdId, {
+    bool andMembers = true,
+  }) async {
+    final household = (await tx.get(_household(householdId))).data();
+    final invite = await _findInvite(tx, household?['inviteCode']);
+    for (final member in {uid, if (andMembers) ..._membersIn(household)}) {
+      tx.update(_profile(member), {'householdId': FieldValue.delete()});
+    }
+    if (household != null) tx.delete(_household(householdId));
+    if (invite != null) tx.delete(invite);
   }
 
   /// The invite with this [code], if it is still there: deleting it would be
@@ -298,12 +334,14 @@ class HouseholdService {
   }
 
   /// Take [uid] off the splits of the others while they are still in reach:
-  /// one that kept naming them would be back when they join again. Best
-  /// effort, as the owners' devices do that too.
+  /// one that kept naming them would be back when they join again. Nobody has
+  /// to stay because one can't be left, as the owners' devices do that too,
+  /// but without a connection leaving has to wait.
   Future<void> _leaveSplits(String uid) async {
     try {
       await SplitService().leaveAllSplits(uid);
     } catch (e) {
+      if (isConnectionError(e)) rethrow;
       debugPrint('Splits not left: $e');
     }
   }
@@ -311,9 +349,12 @@ class HouseholdService {
   /// Clean up the caller's own split data (Firestore only).
   /// Each user can only read/list their own collections, so we only clean our own.
   /// The partner's device self-cleans via householdCleanupProvider.
+  ///
+  /// For someone who is in no household. When they join one meanwhile, its
+  /// splits stay.
   Future<void> cleanupOwnSplitData(String uid) async {
     try {
-      final writes = <void Function(WriteBatch)>[];
+      final writes = <void Function(Transaction)>[];
 
       // 1. Delete all split_proposals
       final proposals = await _timed(_firestore
@@ -332,7 +373,7 @@ class HouseholdService {
           .doc(uid)
           .collection('subscriptions')
           .get(),);
-      // While the others' inboxes are still open to me.
+      if (await _householdIdOf(uid) != null) return;
       await SyncService()
           .withdrawProposals(uid, subs.docs.map((d) => d.data()));
       for (final doc in subs.docs) {
@@ -353,12 +394,16 @@ class HouseholdService {
       // Commit in chunks (all writes are to the caller's own docs, so
       // batching changes nothing rule-wise — just makes cleanup atomic
       // per chunk instead of dying halfway through a doc-by-doc loop).
-      for (var i = 0; i < writes.length; i += 500) {
-        final batch = _firestore.batch();
-        for (final apply in writes.skip(i).take(500)) {
-          apply(batch);
-        }
-        await _timed(batch.commit());
+      for (var i = 0; i < writes.length; i += 450) {
+        final joined = await _atomically((tx) async {
+          final profile = (await tx.get(_profile(uid))).data();
+          if (profile?['householdId'] != null) return true;
+          for (final apply in writes.skip(i).take(450)) {
+            apply(tx);
+          }
+          return false;
+        });
+        if (joined) return;
       }
     } catch (e) {
       debugPrint('cleanupOwnSplitData error: $e');

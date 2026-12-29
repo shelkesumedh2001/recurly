@@ -264,6 +264,13 @@ void main() {
       expect(await householdOf(_ana), isNull);
     });
 
+    test('goes on when a member has deleted their account', () async {
+      final gone = Profiles(fs, onWrite: {_ben: 'not-found'});
+      await service(gone).disbandHousehold(_ana);
+      expect((await flat().get()).exists, isFalse);
+      expect(await householdOf(_ana), isNull);
+    });
+
     test('stops when the connection is lost', () async {
       final cut = Profiles(fs, onWrite: {_ben: 'unavailable'});
       await expectLater(
@@ -343,5 +350,89 @@ void main() {
       await refusing.updateMemberName(_ben, 'h', 'Benny');
       expect(await nameOf(_ben), 'Ben');
     });
+  });
+
+  group('splits', () {
+    DocumentReference<Map<String, dynamic>> gymOf(String uid) =>
+        profile(uid).collection('subscriptions').doc('gym');
+
+    setUp(() async {
+      await gymOf(_ben).set({
+        'id': 'gym',
+        'ownerUid': _ben,
+        'splitWith': [
+          {'uid': _ana, 'sharePercent': 50.0, 'accepted': true},
+        ],
+        'updatedAt': '2026-12-01T10:00:00.000Z',
+      });
+    });
+
+    test('go when their owner leaves', () async {
+      await service().leaveHousehold(_ben);
+      expect((await gymOf(_ben).get()).data()!['splitWith'], isNull);
+    });
+
+    test('stay when leaving fails', () async {
+      final cut = Profiles(fs, onWrite: {_ben: 'unavailable'});
+      await expectLater(
+        service(cut).leaveHousehold(_ben),
+        throwsFirebaseError,
+      );
+      expect((await gymOf(_ben).get()).data()!['splitWith'], hasLength(1));
+    });
+
+    test('have to be left before the household is', () async {
+      SplitService.debugFirestoreOverride = Offline(fs);
+      await expectLater(service().leaveHousehold(_ben), throwsFirebaseError);
+      expect(await members(), [_ana, _ben]);
+    });
+
+    test('of a new household are not cleaned up with the old one', () async {
+      await service().cleanupOwnSplitData(_ben);
+      expect((await gymOf(_ben).get()).data()!['splitWith'], hasLength(1));
+    });
+  });
+
+  group('someone who is in a household already', () {
+    setUp(() async {
+      await fs.collection('households').doc('other').set({
+        'name': 'Other',
+        'createdBy': _cara,
+        'members': [_cara],
+        'memberNames': <String, String>{},
+        'inviteCode': 'XYZ789',
+      });
+      await invite('XYZ789').set({
+        'householdId': 'other',
+        'createdBy': _cara,
+        'expiry': '2999-01-01T00:00:00.000Z',
+      });
+    });
+
+    test('is not put in a second one', () async {
+      await expectLater(
+        service().joinHousehold(_ben, 'XYZ789'),
+        throwsException,
+      );
+      await expectLater(service().createHousehold(_ben, 'New'), throwsException);
+      expect(await householdOf(_ben), 'h');
+      expect(await members(), [_ana, _ben]);
+    });
+
+    test('can join when that one is gone', () async {
+      await flat().delete();
+      await service().joinHousehold(_ben, 'XYZ789');
+      expect(await householdOf(_ben), 'other');
+    });
+  });
+
+  test('disbanding that fails leaves everyone in', () async {
+    final cut = Profiles(fs, onHouseholdWrite: 'unavailable');
+    await expectLater(
+      service(cut).disbandHousehold(_ana),
+      throwsFirebaseError,
+    );
+    expect(await householdOf(_ben), 'h');
+    expect(await householdOf(_ana), 'h');
   });
 }
