@@ -208,6 +208,8 @@ class ThemeService {
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
         hintStyle: TextStyle(color: preset.subtextColor),
+        helperMaxLines: 3,
+        errorMaxLines: 3,
       ),
 
       // App bar theme

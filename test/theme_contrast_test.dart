@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthglass/models/theme_preferences.dart';
 import 'package:monthglass/services/theme_service.dart';
@@ -44,6 +45,27 @@ void main() {
         reason: p.id,
       );
     }
+  });
+
+  testWidgets('what is wrong with a field can be read to the end',
+      (tester) async {
+    const error = 'Pick when this bills next so reminders land on the right day';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: themeOf(ThemePresets.all.first),
+        home: const Center(
+          child: SizedBox(
+            width: 400,
+            child: Material(
+              child: TextField(decoration: InputDecoration(errorText: error)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final text = tester.renderObject<RenderParagraph>(find.text(error));
+    expect(text.didExceedMaxLines, isFalse);
   });
 
   test('text colours reach 4.5:1 on the light themes', () {
