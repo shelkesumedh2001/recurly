@@ -50,7 +50,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         MaterialPageRoute(builder: (_) => const CreditCardsScreen()),
       );
     } else {
-      // Subscription reminder — Home lists subs by upcoming renewal.
+      // Subscription reminder: Home lists subs by upcoming renewal. Pages open
+      // over the tabs are closed, but not a sheet, which may hold input.
+      Navigator.of(context)
+          .popUntil((route) => route.isFirst || route is! PageRoute);
       _onItemTapped(0);
     }
   }

@@ -376,7 +376,7 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
               ),
               const SizedBox(height: 4),
               Text(
-                '$count active subscriptions',
+                '$count active subscription${count == 1 ? '' : 's'}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                 ),

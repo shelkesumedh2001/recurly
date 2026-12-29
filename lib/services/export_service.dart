@@ -398,7 +398,7 @@ class ExportService {
               ),
               pw.SizedBox(height: 4),
               pw.Text(
-                '$count active subscriptions',
+                '$count active subscription${count == 1 ? '' : 's'}',
                 style: pw.TextStyle(
                   fontSize: 12,
                   color: PdfColor.fromHex('#9A9A9A'),

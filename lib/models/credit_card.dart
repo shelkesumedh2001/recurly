@@ -58,6 +58,12 @@ class CreditCardInfo extends HiveObject {
   /// statement, not the one still accumulating.
   DateTime get nextDueDate => nextOccurrenceOfDay(dueDay, clock.now());
 
+  /// Whether a payment is due today; [nextDueDate] is then the one after it.
+  bool get isDueToday {
+    final now = clock.now();
+    return occurrenceInMonth(now.year, now.month, dueDay).day == now.day;
+  }
+
   /// The due date of the statement that is still accumulating: the first
   /// occurrence of [dueDay] strictly after that statement closes
   /// ([nextCutoffDate]). Renewals landing on the current statement are

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
@@ -140,6 +141,43 @@ void main() {
       painted.right,
       lessThanOrEqualTo(tester.getRect(find.byTooltip('Search')).left),
     );
+  });
+
+  testWidgets('a subscription reminder opens Home from another page',
+      (WidgetTester tester) async {
+    await setOnboardingComplete(tester, true);
+    await tester.pumpWidget(bootApp());
+    await tester.pump();
+    final navigator = tester.state<NavigatorState>(
+      find.ancestor(
+        of: find.byType(MainNavigation),
+        matching: find.byType(Navigator),
+      ),
+    );
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    unawaited(navigator.push<void>(
+      MaterialPageRoute(builder: (_) => const Scaffold(body: Text('A page'))),
+    ),);
+    await settle();
+    expect(find.text('A page'), findsOneWidget);
+
+    NotificationService().tappedPayload.value = 'sub-1';
+    await settle();
+    expect(find.text('A page'), findsNothing);
+
+    // A sheet may hold something half typed, so it stays.
+    unawaited(showModalBottomSheet<void>(
+      context: navigator.context,
+      builder: (_) => const Text('A sheet'),
+    ),);
+    await settle();
+    NotificationService().tappedPayload.value = 'sub-1';
+    await settle();
+    expect(find.text('A sheet'), findsOneWidget);
   });
 
   testWidgets('Fresh install boots into the onboarding theme picker',

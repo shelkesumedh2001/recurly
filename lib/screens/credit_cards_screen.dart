@@ -95,7 +95,7 @@ class _CardTile extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                'Next payment due ${dateFormat.format(card.nextDueDate)}'
+                '${card.isDueToday ? 'Payment due today' : 'Next payment due ${dateFormat.format(card.nextDueDate)}'}'
                 ' • Statement closes ${dateFormat.format(card.nextCutoffDate)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
