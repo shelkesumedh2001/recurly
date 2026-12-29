@@ -28,6 +28,7 @@ class CategoryManagementScreen extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _showAddCategorySheet(context, ref),
+        tooltip: 'Add category',
         child: const Icon(Icons.add),
       ),
       body: ReadableWidth(

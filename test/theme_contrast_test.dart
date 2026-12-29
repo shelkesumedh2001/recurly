@@ -10,6 +10,42 @@ void main() {
   Color tinted(Color color, Color on, double alpha) =>
       Color.alphaBlend(color.withValues(alpha: alpha), on);
 
+  ThemeData themeOf(ThemePreset preset, {String? accent}) {
+    final prefs = ThemePreferences(
+      themePresetId: preset.id,
+      customAccentColorHex: accent,
+    );
+    return preset.brightness == Brightness.light
+        ? ThemeService().generateLightTheme(prefs)
+        : ThemeService().generateDarkTheme(prefs);
+  }
+
+  testWidgets('an example in an empty field is not taken for an entry',
+      (tester) async {
+    for (final p in ThemePresets.all) {
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey(p.id),
+          theme: themeOf(p),
+          home: const Scaffold(
+            body: TextField(decoration: InputDecoration(hintText: '0.00')),
+          ),
+        ),
+      );
+      final example = tester.widget<Text>(find.text('0.00')).style!.color!;
+      expect(
+        contrastRatio(example, p.textColor),
+        greaterThanOrEqualTo(1.9),
+        reason: '${p.id}: too close to what is typed',
+      );
+      expect(
+        contrastRatio(example, p.cardColor),
+        greaterThanOrEqualTo(4.5),
+        reason: p.id,
+      );
+    }
+  });
+
   test('text colours reach 4.5:1 on the light themes', () {
     for (final p in ThemePresets.all) {
       if (p.brightness != Brightness.light) continue;
@@ -45,14 +81,7 @@ void main() {
   test('Undo on a message is readable in every theme', () {
     for (final hex in [null, '#F4A089', '#FFFFFF', '#000000', '#FFEB3B']) {
       for (final p in ThemePresets.all) {
-        final prefs = ThemePreferences(
-          themePresetId: p.id,
-          customAccentColorHex: hex,
-        );
-        final scheme = (p.brightness == Brightness.light
-                ? ThemeService().generateLightTheme(prefs)
-                : ThemeService().generateDarkTheme(prefs))
-            .colorScheme;
+        final scheme = themeOf(p, accent: hex).colorScheme;
         for (final color in [scheme.onInverseSurface, scheme.inversePrimary]) {
           expect(
             contrastRatio(color, scheme.inverseSurface),
