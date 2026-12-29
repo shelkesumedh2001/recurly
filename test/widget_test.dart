@@ -21,6 +21,7 @@ import 'package:monthglass/providers/household_providers.dart';
 import 'package:monthglass/providers/preferences_providers.dart';
 import 'package:monthglass/providers/subscription_providers.dart';
 import 'package:monthglass/providers/sync_providers.dart';
+import 'package:monthglass/screens/budget_settings_screen.dart';
 import 'package:monthglass/screens/home_screen.dart';
 import 'package:monthglass/screens/main_navigation.dart';
 import 'package:monthglass/screens/onboarding_screen.dart';
@@ -187,6 +188,37 @@ void main() {
     NotificationService().tappedPayload.value = 'sub-1';
     await settle();
     expect(find.text('A sheet'), findsOneWidget);
+  });
+
+  testWidgets('a subscription reminder leaves a page with unsaved input open',
+      (WidgetTester tester) async {
+    await setOnboardingComplete(tester, true);
+    await tester.pumpWidget(bootApp());
+    await tester.pump();
+    final navigator = tester.state<NavigatorState>(
+      find.ancestor(
+        of: find.byType(MainNavigation),
+        matching: find.byType(Navigator),
+      ),
+    );
+    Future<void> tapReminder() async {
+      NotificationService().tappedPayload.value = 'sub-1';
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    unawaited(navigator.push<void>(
+      MaterialPageRoute(builder: (_) => const BudgetSettingsScreen()),
+    ),);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.enterText(find.byType(TextField).first, '250');
+    await tapReminder();
+    expect(find.text('250'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, '');
+    await tapReminder();
+    expect(find.byType(BudgetSettingsScreen), findsNothing);
   });
 
   testWidgets('the question about reminders waits for the page on top',

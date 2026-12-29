@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/navigation_providers.dart';
 import '../services/notification_service.dart';
 import '../utils/adaptive.dart';
+import '../utils/unsaved_input.dart';
 import 'analytics_screen.dart';
 import 'credit_cards_screen.dart';
 import 'home_screen.dart';
@@ -51,9 +52,12 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
       );
     } else {
       // Subscription reminder: Home lists subs by upcoming renewal. Pages open
-      // over the tabs are closed, but not a sheet, which may hold input.
-      Navigator.of(context)
-          .popUntil((route) => route.isFirst || route is! PageRoute);
+      // over the tabs are closed, but not a sheet, which may hold input, or a
+      // page that does.
+      Navigator.of(context).popUntil(
+        (route) =>
+            route.isFirst || route is! PageRoute || UnsavedInput.isOn(route),
+      );
       _onItemTapped(0);
     }
   }

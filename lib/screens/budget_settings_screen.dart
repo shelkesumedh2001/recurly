@@ -9,6 +9,7 @@ import '../providers/budget_providers.dart';
 import '../providers/category_providers.dart';
 import '../providers/currency_providers.dart';
 import '../utils/adaptive.dart';
+import '../utils/unsaved_input.dart';
 import '../widgets/budget/budget_progress_bar.dart';
 import '../widgets/category/category_icon.dart';
 
@@ -19,7 +20,8 @@ class BudgetSettingsScreen extends ConsumerStatefulWidget {
   ConsumerState<BudgetSettingsScreen> createState() => _BudgetSettingsScreenState();
 }
 
-class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
+class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen>
+    with UnsavedInput {
   final _overallBudgetController = TextEditingController();
 
   @override
@@ -51,6 +53,11 @@ class _BudgetSettingsScreenState extends ConsumerState<BudgetSettingsScreen> {
   String _money(double amount) => ref
       .read(currencyServiceProvider)
       .formatAmount(amount, ref.read(displayCurrencyProvider));
+
+  @override
+  bool get hasUnsavedInput =>
+      _overallBudgetController.text !=
+      _limitText(ref.read(displayBudgetProvider));
 
   @override
   void dispose() {

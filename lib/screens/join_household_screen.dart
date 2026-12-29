@@ -7,6 +7,7 @@ import '../providers/preferences_providers.dart';
 import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
 import '../utils/error_text.dart';
+import '../utils/unsaved_input.dart';
 import '../widgets/household_sharing_dialog.dart';
 
 class JoinHouseholdScreen extends ConsumerStatefulWidget {
@@ -17,9 +18,13 @@ class JoinHouseholdScreen extends ConsumerStatefulWidget {
       _JoinHouseholdScreenState();
 }
 
-class _JoinHouseholdScreenState extends ConsumerState<JoinHouseholdScreen> {
+class _JoinHouseholdScreenState extends ConsumerState<JoinHouseholdScreen>
+    with UnsavedInput {
   final _codeController = TextEditingController();
   bool _isLoading = false;
+
+  @override
+  bool get hasUnsavedInput => _codeController.text.isNotEmpty;
 
   @override
   void dispose() {
