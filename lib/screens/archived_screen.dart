@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/subscription.dart';
+import '../providers/auth_providers.dart';
 import '../providers/category_providers.dart';
+import '../providers/household_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../utils/adaptive.dart';
 import '../widgets/app_toast.dart';
@@ -80,8 +82,13 @@ class _ArchivedCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
 
+    final isSplitCopy = _isSplitCopy(ref);
+
     return Dismissible(
       key: Key(subscription.id),
+      direction: isSplitCopy
+          ? DismissDirection.none
+          : DismissDirection.horizontal,
       background: _buildSwipeBackground(
         context,
         Alignment.centerLeft,
@@ -123,7 +130,13 @@ class _ArchivedCard extends ConsumerWidget {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: () => _showActionsSheet(context, ref),
+            onTap: isSplitCopy
+                ? () => showAppToast(
+                      '${ref.read(memberNameProvider)(subscription.ownerUid)} '
+                      'pays for ${subscription.name}, so only they can '
+                      'unarchive or delete it',
+                    )
+                : () => _showActionsSheet(context, ref),
             borderRadius: BorderRadius.circular(20),
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -204,16 +217,26 @@ class _ArchivedCard extends ConsumerWidget {
     );
   }
 
-  /// Older versions didn't note the day.
+  /// Older versions didn't note the day. For a trial that was cancelled it is
+  /// its last day, not the one it was archived on.
   String get _archivedOn => switch (subscription.archivedAt) {
-        final day? => 'Archived on ${DateFormat('MMM d, yyyy').format(day)}',
+        final day? => 'Ended on ${DateFormat('MMM d, yyyy').format(day)}',
         null => 'Archived',
       };
+
+  /// Whether this is my copy of a sub someone splits with me. It follows
+  /// theirs, so a change made here would be undone.
+  bool _isSplitCopy(WidgetRef ref) {
+    final uid = ref.watch(localDataUidProvider);
+    final owner = subscription.ownerUid;
+    return owner != null && uid != null && owner != uid;
+  }
 
   void _showActionsSheet(BuildContext context, WidgetRef ref) {
     // Read before the sheet opens: once unarchived or deleted, this card is
     // gone, and its ref with it.
     final notifier = ref.read(subscriptionProvider.notifier);
+    final database = ref.read(databaseServiceProvider);
 
     showRestoreSheet(
       context,
@@ -221,6 +244,10 @@ class _ArchivedCard extends ConsumerWidget {
       caption: _archivedOn,
       restoreIcon: Icons.unarchive,
       restoreLabel: 'Unarchive',
+      isStillThere: () {
+        final now = database.getSubscriptionById(subscription.id);
+        return now != null && now.isArchived && now.deletedAt == null;
+      },
       onRestore: () => _unarchive(notifier),
       confirmDelete: _showDeleteDialog,
       onDelete: () => _delete(notifier),

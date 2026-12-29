@@ -1,19 +1,28 @@
 import 'package:flutter/material.dart';
 
+import 'app_toast.dart';
 import 'common/app_bottom_sheet.dart';
 
 /// What can be done with an archived or deleted subscription: the same as by
 /// swiping it, for everyone who doesn't know that or can't.
+///
+/// Another device may have restored it while this is open. Then [isStillThere]
+/// is false, and nothing is done to it.
 void showRestoreSheet(
   BuildContext context, {
   required String name,
   required String caption,
   required IconData restoreIcon,
   required String restoreLabel,
+  required bool Function() isStillThere,
   required VoidCallback onRestore,
   required Future<bool> Function(BuildContext context) confirmDelete,
   required VoidCallback onDelete,
 }) {
+  void run(VoidCallback action) => isStillThere()
+      ? action()
+      : showAppToast('$name was changed on another device');
+
   showAppSheet<void>(
     context,
     isScrollControlled: true,
@@ -43,7 +52,7 @@ void showRestoreSheet(
             FilledButton.icon(
               onPressed: () {
                 Navigator.pop(sheetContext);
-                onRestore();
+                run(onRestore);
               },
               icon: Icon(restoreIcon, size: 18),
               label: Text(restoreLabel),
@@ -53,7 +62,7 @@ void showRestoreSheet(
               onPressed: () async {
                 if (!await confirmDelete(sheetContext)) return;
                 if (sheetContext.mounted) Navigator.pop(sheetContext);
-                onDelete();
+                run(onDelete);
               },
               style: OutlinedButton.styleFrom(
                 foregroundColor: theme.colorScheme.error,

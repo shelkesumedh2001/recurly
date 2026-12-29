@@ -129,10 +129,12 @@ class DatabaseService {
     }
   }
 
-  /// Get all archived subscriptions
+  /// Get all archived subscriptions, without those deleted since
   List<Subscription> getArchivedSubscriptions() {
     try {
-      return _box.values.where((sub) => sub.isArchived).toList();
+      return _box.values
+          .where((sub) => sub.isArchived && sub.deletedAt == null)
+          .toList();
     } catch (e) {
       throw Exception('Failed to get archived subscriptions: $e');
     }

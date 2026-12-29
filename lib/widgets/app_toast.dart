@@ -42,13 +42,16 @@ void showAppToast(
     ),
   );
 
-  _AppToastController.instance.register(entry);
+  _AppToastController.instance.register(entry, hasAction: onAction != null);
   overlay.insert(entry);
 }
 
 /// Take away the toast on the screen, if any, before something opens that it
-/// would cover.
-void hideAppToast() => _AppToastController.instance.dismissCurrent();
+/// would cover. One with an action, such as Undo, stays.
+void hideAppToast() {
+  if (_AppToastController.instance.hasAction) return;
+  _AppToastController.instance.dismissCurrent();
+}
 
 /// Tracks the currently-visible toast so `showAppToast` can replace it.
 class _AppToastController {
@@ -59,9 +62,12 @@ class _AppToastController {
   final ValueNotifier<int> _dismissTrigger = ValueNotifier(0);
   ValueNotifier<int> get dismissTrigger => _dismissTrigger;
 
-  // ignore: use_setters_to_change_properties — registration, not a property
-  void register(OverlayEntry entry) {
+  bool _hasAction = false;
+  bool get hasAction => _current != null && _hasAction;
+
+  void register(OverlayEntry entry, {required bool hasAction}) {
     _current = entry;
+    _hasAction = hasAction;
   }
 
   void dismissCurrent() {

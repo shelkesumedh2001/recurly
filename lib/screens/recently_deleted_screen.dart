@@ -294,6 +294,9 @@ class _DeletedCard extends ConsumerWidget {
       caption: _deletesIn,
       restoreIcon: Icons.restore,
       restoreLabel: 'Restore',
+      isStillThere: () =>
+          databaseService.getSubscriptionById(subscription.id)?.deletedAt !=
+          null,
       onRestore: () async {
         onItemRemoved(subscription.id);
         // Also schedules its reminders and uploads it again.

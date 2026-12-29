@@ -6,7 +6,9 @@ import 'package:monthglass/main.dart' show rootNavigatorKey;
 import 'package:monthglass/models/custom_category.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/auth_providers.dart';
 import 'package:monthglass/providers/category_providers.dart';
+import 'package:monthglass/providers/household_providers.dart';
 import 'package:monthglass/providers/subscription_providers.dart';
 import 'package:monthglass/screens/archived_screen.dart';
 import 'package:monthglass/services/database_service.dart';
@@ -18,6 +20,13 @@ class _FakeDatabase extends Fake implements DatabaseService {
 
   @override
   List<Subscription> getArchivedSubscriptions() => archived;
+
+  /// Changed on another device while the screen is open.
+  final changed = <String, Subscription>{};
+
+  @override
+  Subscription? getSubscriptionById(String id) =>
+      changed[id] ?? archived.firstWhere((sub) => sub.id == id);
 }
 
 /// Records calls; the real notifier needs Hive and notifications.
@@ -40,8 +49,9 @@ class _FakeNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
 
 void main() {
   late _FakeNotifier notifier;
+  late _FakeDatabase database;
 
-  Subscription sub(String id, String name, {DateTime? archivedAt}) =>
+  Subscription sub(String id, String name, {DateTime? archivedAt, String? owner}) =>
       Subscription(
         id: id,
         name: name,
@@ -52,17 +62,15 @@ void main() {
         createdAt: DateTime(2026),
         isArchived: true,
         archivedAt: archivedAt,
+        ownerUid: owner,
       );
 
   Future<void> pump(WidgetTester tester) => tester.pumpWidget(
         ProviderScope(
           overrides: [
-            databaseServiceProvider.overrideWithValue(
-              _FakeDatabase([
-                sub('gym', 'Gym', archivedAt: DateTime(2026, 3, 5, 18)),
-                sub('tv', 'TV'),
-              ]),
-            ),
+            databaseServiceProvider.overrideWithValue(database),
+            localDataUidProvider.overrideWithValue('me'),
+            memberNameProvider.overrideWithValue((_) => 'Alex'),
             subscriptionProvider.overrideWith((ref) => notifier),
             categoryOfProvider.overrideWithValue(
               (_) => UnifiedCategory.fromEnum(SubscriptionCategory.other),
@@ -75,12 +83,47 @@ void main() {
         ),
       );
 
-  setUp(() => notifier = _FakeNotifier());
+  setUp(() {
+    notifier = _FakeNotifier();
+    database = _FakeDatabase([
+      sub('gym', 'Gym', archivedAt: DateTime(2026, 3, 5, 18)),
+      sub('tv', 'TV', owner: 'me'),
+    ]);
+  });
+
+  testWidgets('one that is active again elsewhere is not deleted',
+      (tester) async {
+    await pump(tester);
+    await tester.tap(find.text('TV'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete Forever'));
+    await tester.pumpAndSettle();
+    database.changed['tv'] = sub('tv', 'TV').copyWith(isArchived: false);
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(notifier.calls, isEmpty);
+    expect(find.text('TV was changed on another device'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
+  testWidgets("a member's copy can't be changed", (tester) async {
+    database = _FakeDatabase([sub('tv', 'TV', owner: 'other')]);
+    await pump(tester);
+    await tester.tap(find.text('TV'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Forever'), findsNothing);
+    expect(find.textContaining('Alex pays for TV'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+    await tester.drag(find.text('TV'), const Offset(700, 0));
+    await tester.pumpAndSettle();
+    expect(notifier.calls, isEmpty);
+    expect(find.text('TV'), findsOneWidget);
+  });
 
   testWidgets('says when a subscription was archived, if that is known',
       (tester) async {
     await pump(tester);
-    expect(find.text('Archived on Mar 5, 2026'), findsOneWidget);
+    expect(find.text('Ended on Mar 5, 2026'), findsOneWidget);
     // The title of the page, and the one from before this was noted.
     expect(find.text('Archived'), findsNWidgets(2));
   });

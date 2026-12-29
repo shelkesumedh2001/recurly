@@ -44,4 +44,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Third'), findsNothing);
   });
+
+  testWidgets('hiding a toast leaves one with an action', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: rootNavigatorKey, home: const Scaffold()),
+    );
+    showAppToast('Archived', actionLabel: 'Undo', onAction: () {});
+    await tester.pumpAndSettle();
+    hideAppToast();
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsOneWidget);
+
+    showAppToast('Added');
+    await tester.pumpAndSettle();
+    hideAppToast();
+    await tester.pumpAndSettle();
+    expect(find.text('Added'), findsNothing);
+  });
 }
