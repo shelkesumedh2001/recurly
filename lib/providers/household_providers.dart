@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/household.dart';
+import '../services/account_ledger.dart';
 import '../services/household_service.dart';
 import '../services/sync_service.dart';
 import 'auth_providers.dart';
@@ -40,10 +41,12 @@ final memberNameProvider = Provider<String Function(String? uid)>((ref) {
   final names = household?.memberNames ?? const <String, String>{};
   final pair = (household?.members.length ?? 2) <= 2;
   return (uid) {
-    if (pair && label != 'Partner') return label;
+    final named = AccountLedger().namedMember;
+    final isTheirs = uid == null || named == null || uid == named;
+    if (pair && isTheirs && label != 'Partner') return label;
     final name = uid == null ? null : names[uid];
     if (name != null && name.trim().isNotEmpty) return name;
-    return pair ? label : 'Member';
+    return pair ? 'Partner' : 'Member';
   };
 });
 
@@ -81,6 +84,15 @@ final memberNameSyncProvider = Provider<void>((ref) {
   if (uid == null || profile == null || household == null) return;
   if (profile.uid != uid || profile.householdId != household.id) return;
   if (!household.members.contains(uid)) return;
+
+  // The user's own name for the other one, from a version that didn't note
+  // whom it is for: the one who is here now.
+  if (household.members.length == 2 &&
+      ref.read(partnerLabelProvider) != 'Partner' &&
+      AccountLedger().namedMember == null) {
+    final other = household.members.firstWhere((member) => member != uid);
+    unawaited(AccountLedger().setNamedMember(other));
+  }
 
   final name = memberNameFor(name: profile.displayName, email: profile.email);
   if (household.memberNames[uid] == name) return;

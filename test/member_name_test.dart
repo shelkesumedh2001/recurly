@@ -5,6 +5,7 @@ import 'package:monthglass/models/household.dart';
 import 'package:monthglass/models/user_profile.dart';
 import 'package:monthglass/providers/auth_providers.dart';
 import 'package:monthglass/providers/household_providers.dart';
+import 'package:monthglass/providers/preferences_providers.dart';
 import 'package:monthglass/services/household_service.dart';
 
 class _FakeUser extends Fake implements User {
@@ -67,6 +68,7 @@ void main() {
             ),
           ),
           householdServiceProvider.overrideWithValue(service),
+          partnerLabelProvider.overrideWithValue('Partner'),
         ],
       );
       addTearDown(container.dispose);

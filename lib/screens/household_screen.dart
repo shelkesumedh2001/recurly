@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/auth_providers.dart';
 import '../providers/household_providers.dart';
 import '../providers/preferences_providers.dart';
+import '../services/account_ledger.dart';
 import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
 import '../utils/error_text.dart';
@@ -525,6 +526,12 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     );
 
     if (label == null) return;
+    final me = ref.read(currentFirebaseUserProvider)?.uid;
+    final other = ref.read(householdMembersProvider).where((m) => m != me);
+    if (other.length == 1) {
+      await AccountLedger().setNamedMember(other.single);
+      ref.invalidate(memberNameProvider);
+    }
     await ref.read(preferencesProvider.notifier).setPartnerLabel(label);
   }
 

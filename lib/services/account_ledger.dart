@@ -97,6 +97,13 @@ class AccountLedger {
         {'withAll': choice.withAll, 'at': choice.at},
       );
 
+  /// Who the user's own name for the other member of the household is for. Null
+  /// if that was given before this was noted.
+  String? get namedMember => _box?.get('namedMember') as String?;
+
+  Future<void> setNamedMember(String uid) async =>
+      _box?.put('namedMember', uid);
+
   /// Forget what [uid]'s cloud holds, so nothing local counts as deleted.
   Future<void> forgetSynced(String uid) async =>
       _box?.delete(_syncedKey(uid));
