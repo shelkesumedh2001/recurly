@@ -53,6 +53,9 @@ class _RecentlyDeletedScreenState extends ConsumerState<RecentlyDeletedScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final databaseService = ref.watch(databaseServiceProvider);
+    // One restored on another device leaves the page: a swipe would delete it
+    // for good.
+    ref.listen(subscriptionProvider, (_, __) => _loadDeletedSubscriptions());
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
