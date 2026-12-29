@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,5 +79,19 @@ void main() {
   test('an unknown stored icon falls back to the default', () async {
     stored = 'retired';
     expect(await const AppIconService().current(), AppIcon.hourglass);
+  });
+
+  test('reminders open the app itself, not one of its launcher icons', () {
+    // A reminder keeps what it opened when it was shown, and choosing the
+    // other icon switches the first one off.
+    final manifest =
+        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    final activity = RegExp('<activity .*?</activity>', dotAll: true)
+        .firstMatch(manifest.replaceAll(RegExp(r'\s+'), ' '))!
+        .group(0)!;
+    expect(activity, contains('android:name=".AppActivity"'));
+    expect(activity, contains('android.intent.action.MAIN'));
+    expect(activity, contains('android.intent.category.INFO'));
+    expect(activity, isNot(contains('android.intent.category.LAUNCHER')));
   });
 }

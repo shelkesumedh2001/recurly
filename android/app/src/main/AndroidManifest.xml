@@ -25,6 +25,12 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- What a reminder opens: Android prefers INFO to the launcher
+                 icons below, and one of those is always switched off. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.INFO"/>
+            </intent-filter>
         </activity>
 
         <!-- One launcher entry per app icon, switched in AppActivity. Never rename
