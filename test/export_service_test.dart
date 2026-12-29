@@ -156,6 +156,21 @@ void main() {
     expect(pages(60, priceChanges: true), inInclusiveRange(4, 8));
   });
 
+  test('a five-digit amount stays on one line', () async {
+    final report = ExportService().buildPdfReport(
+      [sub('Rent', 5132.5, 'INR')],
+      totalMonthlySpend: 5132.5,
+      categorySpend: {
+        UnifiedCategory.fromEnum(SubscriptionCategory.entertainment): 5132.5,
+      },
+      displayCurrency: 'INR',
+      currencyService: CurrencyService(),
+    );
+    final yearly = RegExp(r'([\d.]+) [\d.]+ Td \[\(61,590\.00\)\]')
+        .firstMatch(await drawing(report))!;
+    expect(double.parse(yearly[1]!), greaterThan(0), reason: 'after "INR"');
+  });
+
   test("a category's bar is as long as its share", () async {
     final drawn = UnifiedCategory.fromCustom(
       CustomCategory(id: 'c', name: '映画', icon: '📦'),

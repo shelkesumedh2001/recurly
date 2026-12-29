@@ -605,12 +605,15 @@ class ExportService {
       ),
       child: pw.Column(
         children: [
-          pw.Text(
-            value,
-            style: pw.TextStyle(
-              fontSize: 18,
-              fontWeight: pw.FontWeight.bold,
-              color: color,
+          pw.FittedBox(
+            fit: pw.BoxFit.scaleDown,
+            child: pw.Text(
+              value,
+              style: pw.TextStyle(
+                fontSize: 18,
+                fontWeight: pw.FontWeight.bold,
+                color: color,
+              ),
             ),
           ),
           pw.SizedBox(height: 4),
@@ -835,6 +838,7 @@ class ExportService {
                         ),
                   ),
                 ),
+                pw.SizedBox(width: 8),
                 pw.Expanded(
                   child: pw.LayoutBuilder(
                     builder: (context, constraints) => pw.Stack(
