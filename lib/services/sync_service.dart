@@ -363,13 +363,17 @@ class SyncService {
   /// them visible to the household. A member who declines or leaves can't do
   /// that in my document.
   Future<void> _hideEndedSplits(String uid) async {
-    for (final sub in _db.getAllSubscriptions()) {
+    final ids = [for (final sub in _db.getAllSubscriptions()) sub.id];
+    for (final id in ids) {
+      // As it is by now: uploading the ones before can take a while.
+      final sub = _db.getSubscriptionById(id);
+      if (sub == null) continue;
       if (!sub.splitMadeVisible || sub.ownerUid != uid) continue;
       if (sub.splitWith?.isNotEmpty ?? false) continue;
       final hidden = sub.withoutSplit(updatedAt: justAfter(_timeOf(sub)));
       await _db.updateSubscription(hidden);
       remoteDataChangeTicker.value++;
-      await pushSubscription(uid, hidden);
+      await pushSubscription(uid, hidden, setsVisibility: true);
     }
   }
 
@@ -495,6 +499,10 @@ class SyncService {
   /// field that silently overwrote earlier listeners on re-assignment).
   final ValueNotifier<int> remoteDataChangeTicker = ValueNotifier(0);
 
+  /// The user's last choice of who sees a sub, for the uploads that carry one.
+  /// Several can be under way at once and fail in any order.
+  final Map<String, bool> _lastSharingChoice = {};
+
   /// Push a single subscription to Firestore.
   ///
   /// On failure (usually offline) the push is queued in [SyncQueue] and
@@ -509,6 +517,8 @@ class SyncService {
     final session = _session;
     final queue = SyncQueue();
     final waiting = queue.opFor(uid, sub.id);
+    final choiceKey = '$uid/${sub.id}';
+    if (setsVisibility) _lastSharingChoice[choiceKey] = sub.sharedWithAll;
     final sharedWithAll =
         setsVisibility ? sub.sharedWithAll : waiting?.sharedWithAll;
     try {
@@ -523,12 +533,13 @@ class SyncService {
       unawaited(drainPendingOps(uid));
     } catch (e) {
       debugPrint('Push subscription error: $e');
+      final lastChoice = setsVisibility ? _lastSharingChoice[choiceKey] : null;
       if (_supersededSince(uid, sub.id, waiting)) {
-        if (sharedWithAll != null) {
-          await queue.addSharingChoice(
+        if (lastChoice != null) {
+          await queue.setSharingChoice(
             uid,
             sub.id,
-            sharedWithAll: sharedWithAll,
+            sharedWithAll: lastChoice,
           );
         }
         return;
@@ -538,7 +549,7 @@ class SyncService {
         sub.id,
         // Signed out meanwhile: another account may take over this device.
         data: session == _session ? null : sub.toJson(),
-        sharedWithAll: sharedWithAll,
+        sharedWithAll: lastChoice ?? sharedWithAll,
       );
       if (session != _session) return;
       _handleSyncError(e);
@@ -647,6 +658,7 @@ class SyncService {
   /// That only the split made it visible is kept as well, unless the user
   /// chose who sees it ([sharedWithAll]). A choice to hide it applies to
   /// something newer in the account too, which may only be a declined split.
+  /// Without a choice, a sub hidden in the account stays hidden.
   ///
   /// A transaction, as it fails offline. A plain write would sit in
   /// Firestore's own queue and overwrite newer data later, unchecked.
@@ -749,11 +761,12 @@ class SyncService {
         householdVisible: remote.householdVisible,
       );
     }
-    if (split.isNotEmpty &&
-        sharedWithAll == null &&
-        remote.splitMadeVisible &&
-        !sub.splitMadeVisible) {
-      return sub.copyWith(splitMadeVisible: true);
+    // Hidden on another device meanwhile: only a choice may show it again.
+    if (sharedWithAll == null && sub.sharedWithAll && !remote.sharedWithAll) {
+      return sub.copyWith(
+        householdVisible: remote.householdVisible,
+        splitMadeVisible: remote.splitMadeVisible,
+      );
     }
     return sub;
   }

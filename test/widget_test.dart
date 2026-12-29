@@ -649,6 +649,9 @@ void main() {
         expect(priceOn(saved, today).price, 10);
         expect(priceOn(saved, DateTime(2026, 9)).price, 15);
         expect(priceSinceLastChange(saved), 15);
+        // Also after the trial is extended.
+        final extended = saved.copyWith(trialEndDate: DateTime(2026, 8));
+        expect(priceSinceLastChange(extended), 15);
       });
     });
 

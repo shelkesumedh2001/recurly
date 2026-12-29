@@ -16,9 +16,13 @@ class PriceChange {
   double? get percent => from > 0 ? (to - from) / from * 100 : null;
 }
 
-/// What [sub] costs since its last price change. A change made once its trial
-/// was over is one of the recurring price.
+/// What [sub] costs since its last price change. Where that wasn't recorded
+/// (before 1.1.0), a change made once its trial was over is taken for one of
+/// the recurring price.
 double priceSinceLastChange(Subscription sub) {
+  if (sub.lastPriceChange?['newPrice'] case final num price) {
+    return price.toDouble();
+  }
   final changedAt =
       DateTime.tryParse(sub.lastPriceChange?['date'] as String? ?? '');
   final end = sub.trialEndDate;

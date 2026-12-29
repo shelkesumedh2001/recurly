@@ -158,7 +158,8 @@ Subscription? partnerCopyFor(
     priceHistory: ownerSub.priceHistory
         ?.map((e) => {
               ...e,
-              if (e['price'] is num) 'price': (e['price'] as num) * share,
+              for (final key in const ['price', 'newPrice'])
+                if (e[key] case final num price) key: price * share,
             },)
         .toList(),
     customDays: ownerSub.customDays,

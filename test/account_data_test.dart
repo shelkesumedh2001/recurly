@@ -725,6 +725,40 @@ void main() {
       expect(doc['householdVisible'], isFalse);
     });
 
+    test('an offline edit does not show a sub hidden elsewhere', () async {
+      await cloud(a).doc('gym').set(
+            (sub('gym', owner: a)..householdVisible = false).toJson(),
+          );
+      final edited =
+          sub('gym', owner: a, price: 9, updatedAt: DateTime(2026, 12, 9));
+      await subs.put('gym', edited);
+      await SyncService().pushSubscription(a, edited);
+      final doc = (await cloud(a).doc('gym').get()).data()!;
+      expect((doc['price'], doc['householdVisible']), (9, false));
+      expect(subs.get('gym')!.householdVisible, isFalse);
+    });
+
+    test('the last of two sharing choices counts', () async {
+      await cloud(a).doc('gym').set(sub('gym', owner: a).toJson());
+      Subscription chosen({required bool visible, required int day}) =>
+          sub('gym', owner: a, updatedAt: DateTime(2026, 12, day))
+            ..householdVisible = visible;
+      SyncService.debugFirestoreOverride = _NoUploads(fs);
+      final hide = chosen(visible: false, day: 9);
+      final show = chosen(visible: true, day: 10);
+      await subs.put('gym', show);
+      await Future.wait([
+        SyncService().pushSubscription(a, hide, setsVisibility: true),
+        SyncService().pushSubscription(a, show, setsVisibility: true),
+      ]);
+      SyncService.debugFirestoreOverride = fs;
+      await SyncService().drainPendingOps(a);
+      expect(
+        (await cloud(a).doc('gym').get()).data()!['householdVisible'],
+        isTrue,
+      );
+    });
+
     test('hiding a sub holds when the split partner leaves', () async {
       await cloud(a).doc('gym').set(sub('gym', owner: a, split: half(b)).toJson());
       await signIn(a);

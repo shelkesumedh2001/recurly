@@ -94,14 +94,14 @@ class SyncQueue {
         sharedWithAll: sharedWithAll ?? opFor(uid, subId)?.sharedWithAll,
       );
 
-  /// Add a choice to the upload already waiting for [subId], if that has none.
-  Future<void> addSharingChoice(
+  /// Set the choice of the upload already waiting for [subId].
+  Future<void> setSharingChoice(
     String uid,
     String subId, {
     required bool sharedWithAll,
   }) async {
     final op = opFor(uid, subId);
-    if (op == null || op.op != opPush || op.sharedWithAll != null) return;
+    if (op == null || op.op != opPush) return;
     final raw = _box.get(op.key);
     if (raw is! Map) return;
     await _box.put(op.key, {...raw, 'sharedWithAll': sharedWithAll});

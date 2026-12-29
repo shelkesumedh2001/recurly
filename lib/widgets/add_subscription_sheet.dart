@@ -934,6 +934,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
             ...?existing.priceHistory,
             {
               'price': oldCharge,
+              'newPrice': newCharge,
               'currency': existing.currency,
               'date': clock.now().toIso8601String(),
             },
