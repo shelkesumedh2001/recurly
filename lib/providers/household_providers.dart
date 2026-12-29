@@ -42,7 +42,8 @@ final memberNameProvider = Provider<String Function(String? uid)>((ref) {
   final pair = (household?.members.length ?? 2) <= 2;
   return (uid) {
     final named = AccountLedger().namedMember;
-    final isTheirs = uid == null || named == null || uid == named;
+    final isTheirs =
+        named == null || uid == named || (uid == null && named.isNotEmpty);
     if (pair && isTheirs && label != 'Partner') return label;
     final name = uid == null ? null : names[uid];
     if (name != null && name.trim().isNotEmpty) return name;
@@ -81,7 +82,21 @@ final memberNameSyncProvider = Provider<void>((ref) {
   final uid = ref.watch(currentFirebaseUserProvider)?.uid;
   final profile = ref.watch(currentUserProfileProvider).value;
   final household = ref.watch(currentHouseholdProvider).value;
-  if (uid == null || profile == null || household == null) return;
+  if (uid == null || profile == null) return;
+  // A name from a version that didn't note whom it is for, and whoever that
+  // was has gone: not for the next one who joins.
+  final alone = profile.householdId == null ||
+      (household != null &&
+          household.id == profile.householdId &&
+          household.members.length == 1 &&
+          household.members.single == uid);
+  if (profile.uid == uid &&
+      alone &&
+      ref.read(partnerLabelProvider) != 'Partner' &&
+      AccountLedger().namedMember == null) {
+    unawaited(AccountLedger().setNamedMember(''));
+  }
+  if (household == null) return;
   if (profile.uid != uid || profile.householdId != household.id) return;
   if (!household.members.contains(uid)) return;
 
