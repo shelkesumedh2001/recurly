@@ -129,6 +129,13 @@ class AccountLedger {
     return _box?.get(_oldSettingKey) as bool? ?? true;
   }
 
+  /// The name [uid] gave at sign-up, while it hasn't reached their profile.
+  String? pendingName(String uid) => _box?.get('name:$uid') as String?;
+
+  Future<void> setPendingName(String uid, String? name) async => name == null
+      ? await _box?.delete('name:$uid')
+      : await _box?.put('name:$uid', name);
+
   /// Who the user's own name for the other member of the household is for. Null
   /// if that was given before this was noted, empty if they have gone.
   String? get namedMember => _box?.get('namedMember') as String?;

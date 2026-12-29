@@ -328,28 +328,28 @@ class AuthService {
     }).timeout(limit);
   }
 
-  /// Names given at sign-up (or by Apple on first sign-in) whose profile
-  /// write hasn't landed yet, so a later [ensureProfile] can still use them.
-  final Map<String, String> _pendingDisplayNames = {};
-
   /// What is left to do after a successful sign-in: note [displayName], if a
   /// new one was given, and see to the profile. Never throws and doesn't wait
   /// for a lost connection: the user IS signed in, and [ensureProfile] (run on
   /// every auth change) makes up for what is missing.
   Future<void> _profileAfterSignIn(User user, {String displayName = ''}) async {
-    if (displayName.isNotEmpty) _pendingDisplayNames[user.uid] = displayName;
+    // Kept on the device, for [ensureProfile]: given once, it would be lost if
+    // the app was closed before it is saved.
+    if (displayName.isNotEmpty) {
+      await AccountLedger().setPendingName(user.uid, displayName);
+    }
     final done = await attemptAll([
       if (displayName.isNotEmpty) () => user.updateDisplayName(displayName),
       () => _ensureUserProfile(user, displayName: displayName),
     ]);
-    if (done) _pendingDisplayNames.remove(user.uid);
+    if (done) await AccountLedger().setPendingName(user.uid, null);
   }
 
   /// Make sure users/{uid} exists for [user]. Idempotent; called on every
   /// auth change and before household writes that `update()` the profile.
   /// Throws when the server can't be reached (callers retry).
   Future<void> ensureProfile(User user) async {
-    final displayName = _pendingDisplayNames[user.uid];
+    final displayName = AccountLedger().pendingName(user.uid);
     if (displayName != null && (user.displayName ?? '').isEmpty) {
       try {
         await user.updateDisplayName(displayName).timeout(_limit);
@@ -364,7 +364,9 @@ class AuthService {
       email: user.email ?? '',
       photoUrl: user.photoURL,
     );
-    _pendingDisplayNames.remove(user.uid);
+    if (displayName != null) {
+      await AccountLedger().setPendingName(user.uid, null);
+    }
   }
 
   /// [ensureProfile] for the signed-in user with [uid]; no-op otherwise.
