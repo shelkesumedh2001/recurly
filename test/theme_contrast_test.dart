@@ -71,6 +71,17 @@ void main() {
     expect(text.didExceedMaxLines, isFalse);
   });
 
+  test('a field with an error keeps its outline, in red', () {
+    for (final p in ThemePresets.all) {
+      final theme = themeOf(p);
+      final fields = theme.inputDecorationTheme;
+      for (final border in [fields.errorBorder, fields.focusedErrorBorder]) {
+        expect(border!.borderSide.style, BorderStyle.solid, reason: p.id);
+        expect(border.borderSide.color, theme.colorScheme.error);
+      }
+    }
+  });
+
   test('text colours reach 4.5:1 on the light themes', () {
     for (final p in ThemePresets.all) {
       if (p.brightness != Brightness.light) continue;
