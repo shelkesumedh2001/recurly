@@ -168,19 +168,52 @@ Subscription? partnerCopyFor(
 bool sameSplit(List<Map<String, dynamic>>? a, List<Map<String, dynamic>>? b) =>
     _deepEquals(a ?? const <Object>[], b ?? const <Object>[]);
 
-/// Whether [sub] is a member's copy of [original], at that member's share.
-/// Versions before 1.1.0 didn't note whose data a device held, so a copy
-/// left there by the member can pass for the owner's own version.
-bool isCopyAtShare(Subscription sub, Subscription original) {
-  if (sub.splitWith?.isNotEmpty ?? false) return false;
-  final full = original.chargePerRenewal;
-  final charge = sub.chargePerRenewal;
-  if ((charge - full).abs() < 0.005) return false;
+/// Whether [sub] looks like a member's copy of [original] rather than another
+/// version of it. Versions before 1.1.0 didn't note whose data a device held,
+/// so a copy left there by the member can pass for the owner's own version.
+/// The split itself may have ended since, and the price changed.
+///
+/// The owner's versions have full prices in common: whoever changes a price
+/// adds the one before to the price history. In a copy, all are at a share.
+bool looksLikeCopy(Subscription sub, Subscription original) {
+  if (sub.isSplit) return false;
+  bool same(num a, num b) => (a - b).abs() < 0.005;
+
+  final history = sub.priceHistory ?? const <Map<String, dynamic>>[];
+  final originalHistory =
+      original.priceHistory ?? const <Map<String, dynamic>>[];
+  for (final entry in history) {
+    for (final other in originalHistory) {
+      if (entry['date'] != other['date'] || other['price'] == 0) continue;
+      return !same(entry['price'] as num, other['price'] as num);
+    }
+  }
+
+  final full = <num>[
+    original.price,
+    if (original.priceAfterTrial case final price?) price,
+    for (final entry in originalHistory) entry['price'] as num,
+  ];
+  bool isFull(num price) => full.any((other) => same(price, other));
+  if (history.isNotEmpty) return !isFull(history.first['price'] as num);
+  if (sub.price > 0) {
+    return !isFull(sub.price) &&
+        !(sub.isFreeTrial &&
+            !original.isFreeTrial &&
+            isFull(sub.chargePerRenewal));
+  }
+
+  // During a free trial, a change of the price after it isn't recorded.
+  final after = sub.priceAfterTrial;
+  final fullAfter = original.priceAfterTrial;
+  if (after == null || fullAfter == null || same(after, fullAfter)) {
+    return false;
+  }
   return (original.splitWith ?? const <Map<String, dynamic>>[]).any((e) {
     final share = e['sharePercent'];
     return e['accepted'] == true &&
         share is num &&
-        (full * share / 100 - charge).abs() < 0.005;
+        same(fullAfter * share / 100, after);
   });
 }
 
@@ -330,7 +363,9 @@ String? backupOwnerOf(Map<String, dynamic> data, List<Subscription> subs) {
 ///
 /// - Subs owned by someone other than [backupOwner] (partner copies) are
 ///   skipped — copies are always re-derived from the owner's live doc.
-/// - The rest become [myUid]'s (null when signed out: local-only data).
+/// - The rest become [myUid]'s, the account the data on this device belongs
+///   to, also while signed out. Null when there is none: they go to the
+///   account that signs in next.
 /// - Restoring into a different account than the backup's drops their
 ///   splits: those were with the other account's household partner.
 /// - A sub whose id this device already holds as someone else's (my copy
@@ -362,8 +397,7 @@ String? backupOwnerOf(Map<String, dynamic> data, List<Subscription> subs) {
       skipped++;
       continue;
     }
-    var restored = sub;
-    if (myUid != null) restored = restored.copyWith(ownerUid: myUid);
+    var restored = sub.copyWith()..ownerUid = myUid ?? existingOwner;
     if (otherAccount) {
       restored = restored.copyWith(clearSplitWith: true);
     } else if (current != null) {

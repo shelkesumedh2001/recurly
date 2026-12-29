@@ -54,6 +54,11 @@ final syncInitProvider = Provider<void>((ref) {
   // repair it on every auth change, retrying until the connection is back.
   unawaited(ref.read(authServiceProvider).ensureProfileWithRetry(user));
 
+  // Changes the data in memory at once, so before the sync reads it.
+  unawaited(
+    ref.read(subscriptionProvider.notifier).settleOldSplits(upload: false),
+  );
+
   // Initialize sync (pulls data from Firestore into Hive)
   syncService.initialize(user.uid).then((_) async {
     // Force reload subscriptions after sync completes

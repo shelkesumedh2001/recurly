@@ -241,6 +241,7 @@ class SyncService {
     // Before the read: a sub uploaded while it runs is missing from the
     // result, which must not look like a delete.
     final synced = _ledger.syncedIds(uid);
+    final before = {for (final sub in _db.getAllSubscriptions()) sub.id: sub};
     final remoteSnapshot = await _firestore
         .collection('users')
         .doc(uid)
@@ -300,6 +301,13 @@ class SyncService {
         continue;
       }
 
+      // A copy that was made again since then is newer than what was read.
+      final current = _db.getSubscriptionById(doc.id);
+      if (current != null &&
+          (current.ownerUid ?? uid) != uid &&
+          !identical(current, before[doc.id])) {
+        continue;
+      }
       final merged = _mergeInto(uid, remoteSub, doc);
       if (merged.changesLocal) {
         await _db.updateSubscription(merged.sub);
@@ -322,7 +330,8 @@ class SyncService {
           await SyncQueue().enqueuePush(uid, sub.id);
           _scheduleDrainRetry(uid);
         }
-      } else if (wasSynced) {
+      } else if (wasSynced &&
+          !(SyncQueue().opFor(uid, id)?.restored ?? false)) {
         // Permanently deleted on another device while this one was closed.
         await _db.deleteSubscription(sub.id);
         didWriteHive = true;
@@ -474,6 +483,10 @@ class SyncService {
               if (_locallyDeletedIds.remove(change.doc.id)) {
                 break;
               }
+              // Restored here, which the account hasn't heard of yet.
+              if (SyncQueue().opFor(uid, change.doc.id)?.restored ?? false) {
+                break;
+              }
               _db.deleteSubscription(change.doc.id);
               didWriteHive = true;
               break;
@@ -515,10 +528,14 @@ class SyncService {
 
   /// Push a single subscription to Firestore. It stays in the [SyncQueue]
   /// until that worked.
-  Future<void> pushSubscription(String uid, Subscription sub) async => _send(
-        await SyncQueue().enqueuePush(uid, sub.id),
-        () => _pushToRemote(uid, sub),
-      );
+  Future<void> pushSubscription(String uid, Subscription sub) async {
+    final op = await SyncQueue().enqueuePush(uid, sub.id);
+    await _send(op, () async {
+      // Deleted meanwhile, here or on another device.
+      if (_db.getSubscriptionById(sub.id) == null) return;
+      await _pushToRemote(uid, sub);
+    });
+  }
 
   /// Carry out [op], which was just queued, with [write]. On failure (usually
   /// offline) it is left to [drainPendingOps].
@@ -560,7 +577,8 @@ class SyncService {
   }) async {
     // The stored object can change while this waits.
     final local = sub.copyWith(ownerUid: sub.ownerUid ?? uid);
-    final wasSynced = _ledger.syncedIds(uid).contains(sub.id);
+    final wasSynced = _ledger.syncedIds(uid).contains(sub.id) &&
+        !(SyncQueue().opFor(uid, sub.id)?.restored ?? false);
     final mayBeCopy = _ledger.unverified.contains(sub.id);
     final ref = _firestore
         .collection('users')
@@ -633,6 +651,8 @@ class SyncService {
   }) async {
     final current = _db.getSubscriptionById(account.id);
     if (current == null) return;
+    // A copy that was made again meanwhile.
+    if ((current.ownerUid ?? uid) != uid && copyDiffers(current, since)) return;
     final merged = mergeVersions(
       uid: uid,
       local: current,
@@ -831,6 +851,10 @@ class SyncService {
 
   /// The session whose queue is being replayed, or null.
   int? _drainingSession;
+
+  /// Asked for while the queue is being replayed: that run may have passed
+  /// what was queued since.
+  bool _drainAgain = false;
   Timer? _drainRetryTimer;
 
   /// Keep retrying the drain while ops sit queued. The remote listener's
@@ -860,34 +884,17 @@ class SyncService {
   Future<void> drainPendingOps(String uid) async {
     final queue = SyncQueue();
     final session = _session;
-    if (_drainingSession == session || queue.isEmpty) return;
+    if (queue.isEmpty) return;
+    if (_drainingSession == session) {
+      _drainAgain = true;
+      return;
+    }
     _drainingSession = session;
     try {
-      for (final op in queue.opsForUser(uid)) {
-        // The local data may be another account's by now.
-        if (session != _session) return;
-        // Uploaded, deleted or changed again while others were replayed.
-        if (!queue.isCurrent(op) || _sending.contains(op.key)) continue;
-        try {
-          if (op.op == SyncQueue.opDelete) {
-            // Re-mark: the original mark may have been evicted from the
-            // capped set while this op sat in the queue.
-            _markLocallyDeleted(op.subId);
-            await _deleteFromRemote(uid, op.subId);
-          } else {
-            final sub = _db.getSubscriptionById(op.subId) ?? _keptData(op);
-            if (sub != null) await _pushToRemote(uid, sub);
-          }
-          await queue.remove(op);
-        } catch (e) {
-          debugPrint('Drain pending op failed (${op.op} ${op.subId}): $e');
-          if (session != _session) return;
-          _handleSyncError(e);
-          _scheduleDrainRetry(uid);
-          return;
-        }
-      }
-      if (session != _session) return;
+      do {
+        _drainAgain = false;
+        if (!await _replayQueue(uid, session)) return;
+      } while (_drainAgain);
       _drainRetryTimer?.cancel();
       if (syncStatus.value == SyncStatus.offline) {
         syncStatus.value = SyncStatus.synced;
@@ -895,6 +902,36 @@ class SyncService {
     } finally {
       if (_drainingSession == session) _drainingSession = null;
     }
+  }
+
+  /// Replay what is queued right now. False when that was cut short.
+  Future<bool> _replayQueue(String uid, int session) async {
+    final queue = SyncQueue();
+    for (final op in queue.opsForUser(uid)) {
+      // The local data may be another account's by now.
+      if (session != _session) return false;
+      // Uploaded, deleted or changed again while others were replayed.
+      if (!queue.isCurrent(op) || _sending.contains(op.key)) continue;
+      try {
+        if (op.op == SyncQueue.opDelete) {
+          // Re-mark: the original mark may have been evicted from the
+          // capped set while this op sat in the queue.
+          _markLocallyDeleted(op.subId);
+          await _deleteFromRemote(uid, op.subId);
+        } else {
+          final sub = _db.getSubscriptionById(op.subId) ?? _keptData(op);
+          if (sub != null) await _pushToRemote(uid, sub);
+        }
+        await queue.remove(op);
+      } catch (e) {
+        debugPrint('Drain pending op failed (${op.op} ${op.subId}): $e');
+        if (session != _session) return false;
+        _handleSyncError(e);
+        _scheduleDrainRetry(uid);
+        return false;
+      }
+    }
+    return session == _session;
   }
 
   /// Status at the end of a full sync: synced, unless changes are still

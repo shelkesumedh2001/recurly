@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:clock/clock.dart';
@@ -60,6 +61,7 @@ class _Phone {
     await app
         .read(preferencesProvider.notifier)
         .setHouseholdShareAll(shareAll);
+    unawaited(this.app.settleOldSplits(upload: false));
     await SyncService().initialize(_me);
     await this.app.settleOldSplits();
     await settle();
@@ -451,6 +453,119 @@ void main() {
     test('leaves it visible otherwise', () async {
       await endSplit(shareAll: true);
       expect(await isVisible(), isTrue);
+    });
+  });
+
+  group('saving only who sees it', () {
+    late Subscription inForm;
+
+    setUp(() async {
+      await cloud().doc('gym').set(sub('gym').toJson());
+      await phone.open(fs);
+      inForm = phone.gym;
+    });
+
+    Future<void> hide() => at(
+          2,
+          () => phone.app.updateSubscription(
+            inForm.copyWith(),
+            sharedWithAll: false,
+            before: inForm,
+          ),
+        );
+
+    test('keeps a price that arrived while the form was open', () async {
+      await cloud()
+          .doc('gym')
+          .set(sub('gym', price: 120, updatedAt: time(1)).toJson());
+      await settle();
+      await hide();
+      final doc = await gymDoc();
+      expect((doc['price'], doc['sharedWithAll']), (120, false));
+    });
+
+    test('does not put back a sub deleted while the form was open', () async {
+      await cloud().doc('gym').delete();
+      await settle();
+      await hide();
+      expect(phone.subs.get('gym'), isNull);
+      expect((await cloud().doc('gym').get()).exists, isFalse);
+    });
+  });
+
+  group('when updating from an older version', () {
+    Map<String, dynamic> old(Subscription sub) => {
+          ...sub.toJson()
+            ..remove('sharedWithAll')
+            ..remove('sharingChosenAt'),
+          'updatedAt': sub.updatedAt!.toIso8601String(),
+        };
+
+    test('a private sub stays private if its member declined before', () async {
+      await phone.subs.put(
+        'gym',
+        Subscription.fromJson(old(sub('gym', split: true))),
+      );
+      await cloud().doc('gym').set({
+        ...old(sub('gym', updatedAt: time(1))),
+        'householdVisible': true,
+      });
+      await phone.open(fs, shareAll: false);
+      expect(phone.gym.sharedWithAll, isFalse);
+      expect(await isVisible(), isFalse);
+    });
+
+    test('also one restored from a backup while signed out', () async {
+      await phone.subs.put(
+        'gym',
+        Subscription.fromJson(old(sub('gym', split: true)))..ownerUid = null,
+      );
+      await cloud().doc('gym').set({
+        ...old(sub('gym', updatedAt: time(1))),
+        'householdVisible': true,
+      });
+      await phone.open(fs, shareAll: false);
+      expect(phone.gym.sharedWithAll, isFalse);
+      expect(await isVisible(), isFalse);
+    });
+
+    for (final shown in [true, false]) {
+      test('the later of two choices counts (${shown ? 'shown' : 'hidden'})',
+          () async {
+        final earlier = sub('gym', shared: !shown, updatedAt: time(0));
+        final later = sub('gym', shared: shown, updatedAt: time(1));
+        // The earlier one here, then the other way round.
+        await phone.subs.put('gym', Subscription.fromJson(old(earlier)));
+        await cloud().doc('gym').set(old(later));
+        await phone.open(fs);
+        expect((phone.gym.sharedWithAll, await isVisible()), (shown, shown));
+        await phone.close();
+
+        await tablet.subs.put('gym', Subscription.fromJson(old(later)));
+        await cloud().doc('gym').set(old(earlier));
+        await tablet.open(fs);
+        expect((tablet.gym.sharedWithAll, await isVisible()), (shown, shown));
+      });
+    }
+
+    test('a price changed since does not undo that it was hidden', () async {
+      final shown = Subscription.fromJson(old(sub('gym', updatedAt: time(0))));
+      await phone.subs.put(
+        'gym',
+        shown.copyWith(
+          price: 120,
+          updatedAt: time(5),
+          priceHistory: [
+            {'price': 100.0, 'currency': 'USD', 'date': '2026-12-09'},
+          ],
+        ),
+      );
+      await cloud()
+          .doc('gym')
+          .set(old(sub('gym', shared: false, updatedAt: time(1))));
+      await phone.open(fs);
+      expect((await gymDoc())['price'], 120);
+      expect(await isVisible(), isFalse);
     });
   });
 }

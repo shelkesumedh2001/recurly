@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/utils/price_change.dart';
 import 'package:monthglass/utils/split_copies.dart';
 
 /// Household splits and members' copies. Expected values are
@@ -107,6 +108,26 @@ void main() {
       expect(copy.priceAfterTrial, 10);
       expect(copy.priceHistory!.single['price'], 5);
     });
+  });
+
+  test("the price change on a member's copy is as big as it is", () {
+    final own = _sub('gym', 1.03, splitWith: _split(b, 50)).copyWith(
+      priceHistory: [
+        {
+          'price': 1.01,
+          'factor': 1.03 / 1.01,
+          'currency': 'USD',
+          'date': '2026-12-01',
+        },
+      ],
+    );
+    final copy = partnerCopyFor(own, ownerUid: a, myUid: b)!;
+    final change = PriceChange(
+      from: (copy.lastPriceChange!['price'] as num).toDouble(),
+      to: priceSinceLastChange(copy),
+    );
+    expect(change.amount, 0.01);
+    expect(change.percent, closeTo(1.98, 0.01));
   });
 
   group('My share (H4b: A 78.03, B 32.43)', () {
@@ -303,5 +324,59 @@ void main() {
       ];
       expect(foreignSubIds(local, b), unorderedEquals(['c-own', 'c-copy']));
     });
+  });
+
+  group('looksLikeCopy', () {
+    Map<String, dynamic> was(double price, [int day = 1]) =>
+        {'price': price, 'currency': 'USD', 'date': '2026-12-0$day'};
+    Subscription at(double price, [List<Map<String, dynamic>>? history]) =>
+        _sub('gym', price).copyWith(priceHistory: history);
+    Subscription trial(double price, double after) =>
+        _sub('gym', price).copyWith(isFreeTrial: true, priceAfterTrial: after);
+
+    test('a price nobody entered', () {
+      expect(looksLikeCopy(at(50), at(100)), isTrue);
+      // The full price is lower now than the share was.
+      expect(looksLikeCopy(at(50), at(40, [was(100)])), isTrue);
+      expect(
+        looksLikeCopy(at(20, [was(50)]), at(40, [was(100)])),
+        isTrue,
+      );
+      // At a share, an old price can equal a full one.
+      expect(
+        looksLikeCopy(at(25, [was(50)]), at(50, [was(100)])),
+        isTrue,
+      );
+      expect(looksLikeCopy(trial(0.5, 10), trial(1, 20)), isTrue);
+    });
+
+    test('not another version of the sub', () {
+      expect(looksLikeCopy(at(100), at(100)), isFalse);
+      expect(looksLikeCopy(at(50, [was(100)]), at(100)), isFalse);
+      expect(looksLikeCopy(at(100), at(40, [was(100)])), isFalse);
+      expect(
+        looksLikeCopy(at(30, [was(100, 2)]), at(40, [was(100)])),
+        isFalse,
+      );
+      expect(looksLikeCopy(trial(1, 12), trial(1, 20)), isFalse);
+      expect(looksLikeCopy(trial(0, 12), trial(0, 20)), isFalse);
+      expect(looksLikeCopy(at(20), trial(1, 20)), isFalse);
+      expect(looksLikeCopy(trial(1, 20), at(20)), isFalse);
+    });
+
+    test('a free trial at the share of an accepted split', () {
+      final split = trial(0, 20).copyWith(splitWith: _split(b, 50));
+      expect(looksLikeCopy(trial(0, 10), split), isTrue);
+      expect(looksLikeCopy(trial(0, 12), split), isFalse);
+    });
+  });
+
+  test('a price in yen is not a hair below the half', () {
+    final sub = _sub('gym', 500.5).copyWith(
+      priceHistory: [
+        {'price': 500.0, 'factor': 1001 / 1000, 'date': '2026-12-01'},
+      ],
+    );
+    expect(priceSinceLastChange(sub), 500.5);
   });
 }

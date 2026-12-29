@@ -206,20 +206,17 @@ class BackupService {
       }
     }
     // Only the backup owner's own subs, re-owned to this account.
+    final account = myUid ?? AccountLedger().dataOwner;
     final plan = planRestore(
       parsed,
       backupOwner: backupOwnerOf(data, parsed),
-      myUid: myUid,
+      myUid: account,
       existing: DatabaseService().getSubscriptionById,
     );
     final partnerCopies = plan.skipped;
 
-    // Restored on purpose, so missing in the cloud must not read as deleted
-    // on another device.
-    final account = myUid ?? AccountLedger().dataOwner;
     if (account != null) {
       final ids = {for (final sub in plan.write) sub.id};
-      await AccountLedger().removeSynced(account, ids);
       await SyncQueue().cancelDeletes(account, ids);
     }
 
@@ -228,11 +225,20 @@ class BackupService {
       try {
         // Its split is brought in line with the account's at the next sync.
         final current = DatabaseService().getSubscriptionById(sub.id);
-        await DatabaseService().updateSubscription(
-          sub.copyWith(
-            updatedAt: userTime(previous: current?.updatedAt, now: now),
-          ),
+        final restored = sub.copyWith(
+          updatedAt: userTime(previous: current?.updatedAt, now: now),
         );
+        final stored = DatabaseService().updateSubscription(restored);
+        if (account != null) {
+          await SyncQueue().enqueuePush(
+            account,
+            sub.id,
+            // Another account may sign in here first.
+            data: myUid == null ? restored.toJson() : null,
+            restored: true,
+          );
+        }
+        await stored;
         subCount++;
       } catch (_) {
         skipped++;

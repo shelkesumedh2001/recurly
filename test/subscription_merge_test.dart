@@ -136,6 +136,20 @@ void main() {
     });
   });
 
+  test('what the user does counts as later than what the app made of it', () {
+    final before = _at(0);
+    for (final passed in [
+      const Duration(days: -1),
+      Duration.zero,
+      const Duration(microseconds: 500),
+      const Duration(milliseconds: 1),
+    ]) {
+      final edited = userTime(previous: before, now: before.add(passed));
+      expect(edited.isAfter(justAfter(before)), isTrue, reason: '$passed');
+    }
+    expect(userTime(previous: before, now: _at(1)), _at(1));
+  });
+
   group('documents of versions before 1.1.0', () {
     Map<String, dynamic> old(Subscription sub, {required bool visible}) => {
           ...sub.toJson()..removeWhere((key, _) => _newFields.contains(key)),
@@ -221,6 +235,21 @@ void main() {
       }
     });
 
+    test('ends the same everywhere when some happen at the same moment', () {
+      for (var seed = 0; seed < 500; seed++) {
+        final world = _World(seed, oldPhones: 0, pause: 0)..run(40);
+        final reason = 'seed $seed\n${world.log.join('\n')}';
+        world.settle();
+        for (final phone in world.phones) {
+          expect(
+            phone.current.toJson(),
+            Subscription.fromJson(world.doc).toJson(),
+            reason: reason,
+          );
+        }
+      }
+    });
+
     test('settles with an older version among them, too', () {
       for (var seed = 0; seed < 500; seed++) {
         final world = _World(seed, oldPhones: 1)..run(40);
@@ -243,13 +272,16 @@ void main() {
 
 /// A sub in the account, the owner's phones, and a member it can be split with.
 class _World {
-  _World(int seed, {required int oldPhones}) : _random = Random(seed) {
+  _World(int seed, {required int oldPhones, this.pause = 1}) : _random = Random(seed) {
     for (var i = 0; i < 3; i++) {
       phones.add(i < oldPhones ? _OldPhone(this) : _Phone(this));
     }
   }
 
   final Random _random;
+
+  /// How many minutes pass between two events at least.
+  final int pause;
   final phones = <_Device>[];
   final log = <String>[];
 
@@ -272,7 +304,7 @@ class _World {
 
   void run(int steps) {
     for (var i = 0; i < steps; i++) {
-      minute += 1 + _random.nextInt(5);
+      minute += pause + _random.nextInt(5 * pause + 2 * (1 - pause));
       _step(phones[_random.nextInt(phones.length)]);
     }
   }

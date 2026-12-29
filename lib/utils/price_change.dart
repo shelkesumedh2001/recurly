@@ -19,10 +19,14 @@ class PriceChange {
 /// What [sub] costs since its last price change. Where that wasn't recorded
 /// (before 1.1.0), a change made once its trial was over is taken for one of
 /// the recurring price.
+///
+/// Not rounded to cents, as the old price of a member's copy isn't either.
 double priceSinceLastChange(Subscription sub) {
   final last = sub.lastPriceChange;
   if (last?['factor'] case final num factor) {
-    return roundMoney((last!['price'] as num) * factor.toDouble());
+    final price = (last!['price'] as num) * factor.toDouble();
+    // 500.49999999999994 would be shown as 500 instead of 501.
+    return double.parse(price.toStringAsFixed(6));
   }
   final changedAt = DateTime.tryParse(last?['date'] as String? ?? '');
   final end = sub.trialEndDate;

@@ -35,7 +35,8 @@ DateTime versionTime(Subscription sub) => sub.updatedAt ?? sub.createdAt;
 /// Bring [local], this device's version of a sub of [uid], together with
 /// [remote], the one in the account. Each part is decided on its own:
 ///
-/// - What the user entered: the version changed later counts.
+/// - What the user entered: the version changed later counts. Of two from the
+///   same moment, the account's.
 /// - Who shares it: the account decides, as a split only changes there.
 /// - Who sees it: the later choice counts. Of two from the same moment, the
 ///   one to hide it.
@@ -67,17 +68,19 @@ MergedSubscription mergeVersions({
   final localTime = versionTime(mine);
 
   if (!_isOwnedBy(uid, mine) || !_isOwnedBy(uid, remote)) {
-    // Someone else decides about the sub: a copy is replaced as a whole.
-    final localIsLater = localTime.isAfter(remoteTime);
+    // A copy says nothing of its own: it is made from the owner's version, and
+    // when it was made doesn't tell from which one. This device makes it again
+    // if the one in the account is outdated. Nor does a restored backup of the
+    // owner replace the copy.
     return MergedSubscription(
-      localIsLater ? mine : remote,
+      remote,
       remoteTime: remoteTime,
-      changesLocal: local == null || remoteTime.isAfter(localTime),
-      changesRemote: localIsLater,
+      changesLocal: local == null || copyDiffers(mine, remote),
+      changesRemote: false,
     );
   }
 
-  final isCopy = mayBeCopy && isCopyAtShare(mine, remote);
+  final isCopy = mayBeCopy && looksLikeCopy(mine, remote);
   final localIsLater = !isCopy && localTime.isAfter(remoteTime);
   final split = [
     for (final e in (keepSplit ? mine : remote).splitWith ??
@@ -85,21 +88,37 @@ MergedSubscription mergeVersions({
       if (!former.contains(e['uid'])) e,
   ];
   var sharing = isCopy ? remote.sharing : _later(mine.sharing, remote.sharing);
+  // Splitting a private sub made it visible, so then it isn't a choice.
+  var fromBefore = mine.sharingFromBefore &&
+      remote.sharingFromBefore &&
+      !mine.isSplit &&
+      !remote.isSplit;
+  if (fromBefore && !isCopy) {
+    // Neither says when it was chosen, only what held at that version.
+    sharing = switch (localTime.compareTo(remoteTime)) {
+      > 0 => mine.sharing,
+      < 0 => remote.sharing,
+      _ => mine.sharedWithAll ? remote.sharing : mine.sharing,
+    };
+  }
   if (forAll != null && !remote.createdAt.isAfter(forAll.at!)) {
     sharing = _later(forAll, sharing);
+    fromBefore = false;
   }
   final sub = (localIsLater ? mine : remote).copyWith(
     ownerUid: uid,
     splitWith: split,
     clearSplitWith: split.isEmpty,
     sharing: sharing,
-  );
+  )..sharingFromBefore = fromBefore;
   return MergedSubscription(
     sub,
     remoteTime: remoteTime,
     changesLocal: local == null ||
         isCopy ||
         remoteTime.isAfter(localTime) ||
+        // Changed on two devices at the same moment: the account's counts.
+        !localIsLater && !_sameEntries(local, remote) ||
         sub.sharing != local.sharing ||
         !sameSplit(split, local.splitWith),
     changesRemote: localIsLater ||
@@ -108,6 +127,10 @@ MergedSubscription mergeVersions({
         remoteData != null && !_saysWhoSees(remoteData, sub),
   );
 }
+
+/// Whether the user entered the same in [a] and [b].
+bool _sameEntries(Subscription a, Subscription b) =>
+    !copyDiffers(a.sharedLike(b)..ownerUid = b.ownerUid, b);
 
 bool _isOwnedBy(String uid, Subscription sub) =>
     sub.ownerUid == null || sub.ownerUid == uid;

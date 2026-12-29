@@ -223,14 +223,24 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   /// How it is split and who sees it stay as they are now, whatever
   /// [subscription] says: that may be from before another device changed them.
   /// [sharedWithAll] is the user's new choice of who sees it, if they made one.
+  /// [before] is what [subscription] was made from. When nothing else was
+  /// changed, what has arrived from another device since then stays.
   Future<void> updateSubscription(
     Subscription subscription, {
     bool? sharedWithAll,
+    Subscription? before,
   }) async {
     try {
       final current = _databaseService.getSubscriptionById(subscription.id);
-      final kept =
-          current == null ? subscription : subscription.sharedLike(current);
+      final edited = before == null ||
+          copyDiffers(subscription.sharedLike(before), before);
+      // Permanently deleted elsewhere.
+      if (current == null && !edited) return;
+      final kept = current == null
+          ? subscription
+          : edited
+              ? subscription.sharedLike(current)
+              : current;
       final updated = kept.copyWith(
         sharing: sharedWithAll == null
             ? null
@@ -312,18 +322,22 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   /// Versions before 1.1.0 made a private sub visible to split it, without a
   /// note that it was private. With "only the ones I split", that is what it
   /// goes back to.
-  Future<void> settleOldSplits() async {
+  ///
+  /// Also needed before a sync ([upload] false, as that uploads the result):
+  /// once a member has left, only this device knows of the split.
+  Future<void> settleOldSplits({bool upload = true}) async {
     if (_ref.read(preferencesProvider).householdShareAll) return;
     final uid = _ref.read(currentFirebaseUserProvider)?.uid;
     final settled = await _databaseService.updateWhere(
-      (sub) => sub.ownerUid == uid &&
+      // Without an owner: about to be put under this account.
+      (sub) => (sub.ownerUid ?? uid) == uid &&
               sub.isSplit &&
               sub.sharedWithAll &&
               sub.sharingChosenAt == null
           ? sub.copyWith(sharing: (withAll: false, at: versionTime(sub)))
           : null,
     );
-    settled.forEach(_syncPush);
+    if (upload) settled.forEach(_syncPush);
   }
 
   /// Move what is in the deleted custom category [categoryId] to "Other".
@@ -396,11 +410,16 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   /// Restore subscription from recently deleted
   Future<void> restoreFromRecentlyDeleted(String id) async {
     try {
-      await _databaseService.restoreFromRecentlyDeleted(id);
+      final restored = _databaseService.restoreFromRecentlyDeleted(id);
       // On purpose, so missing in the account must not read as deleted there:
-      // its 30 days may be over by the time this arrives.
-      final owner = AccountLedger().dataOwner;
-      if (owner != null) await AccountLedger().removeSynced(owner, [id]);
+      // its 30 days may be over by the time this arrives. In the same step, as
+      // that can be at any moment.
+      final owner = _ref.read(currentFirebaseUserProvider)?.uid ??
+          AccountLedger().dataOwner;
+      if (owner != null) {
+        await SyncQueue().enqueuePush(owner, id, restored: true);
+      }
+      await restored;
       await loadSubscriptions();
 
       // Reschedule notifications and re-push to remote after restoring

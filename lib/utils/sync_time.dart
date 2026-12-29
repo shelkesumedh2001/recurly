@@ -25,7 +25,6 @@ DateTime justAfterDoc(Map<String, dynamic> data) {
 /// count as later, also later than changes the app made [justAfter].
 DateTime userTime({DateTime? previous, DateTime? now}) {
   final time = now ?? clock.now();
-  return previous == null || time.isAfter(previous)
-      ? time
-      : previous.add(const Duration(seconds: 1));
+  final earliest = previous?.add(const Duration(seconds: 1));
+  return earliest == null || time.isAfter(earliest) ? time : earliest;
 }

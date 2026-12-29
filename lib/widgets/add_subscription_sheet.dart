@@ -1013,7 +1013,11 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
       if (_isEditMode) {
         await ref
             .read(subscriptionProvider.notifier)
-            .updateSubscription(subscription, sharedWithAll: _shareChoice);
+            .updateSubscription(
+              subscription,
+              sharedWithAll: _shareChoice,
+              before: widget.subscription,
+            );
       } else {
         await ref.read(subscriptionProvider.notifier).addSubscription(subscription);
       }

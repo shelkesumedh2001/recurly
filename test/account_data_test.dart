@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -13,6 +14,7 @@ import 'package:monthglass/providers/auth_providers.dart';
 import 'package:monthglass/providers/preferences_providers.dart';
 import 'package:monthglass/providers/subscription_providers.dart';
 import 'package:monthglass/services/account_ledger.dart';
+import 'package:monthglass/services/backup_service.dart';
 import 'package:monthglass/services/credit_card_service.dart';
 import 'package:monthglass/services/database_service.dart';
 import 'package:monthglass/services/household_service.dart';
@@ -478,6 +480,7 @@ void main() {
 
   test('a late failure does not replace what was queued since', () async {
     SyncService.debugFirestoreOverride = NoUploads(fs);
+    await subs.put('s', sub('s', owner: a));
     final push = SyncService().pushSubscription(a, sub('s', owner: a));
     await SyncQueue().enqueueDelete(a, 's');
     await push;
@@ -1000,5 +1003,235 @@ void main() {
       expect(subs.get('gym')!.splitWith, isNull);
       expect((await cloud(a).doc('gym').get()).data()!['splitWith'], isNull);
     });
+  });
+
+  String backup() => jsonEncode({
+        'app': 'recurly',
+        'formatVersion': 1,
+        'ownerUid': a,
+        'subscriptions': [sub('gym', owner: a).toJson()],
+      });
+
+  group('a backup restored while signed out', () {
+    test('goes to the account the data here belongs to', () async {
+      await signIn(b);
+      await signOut();
+      // Restored on another phone meanwhile, with that account signed in.
+      await cloud(b).doc('gym').set(sub('gym', owner: b).toJson());
+      await BackupService().restoreFromJsonString(backup());
+      expect(subs.get('gym')!.ownerUid, b);
+      await signIn(b);
+      await SyncService().syncSplits(b, members: const {});
+      await settle();
+      expect(subs.get('gym'), isNotNull);
+      expect((await cloud(b).doc('gym').get()).exists, isTrue);
+    });
+
+    test('goes to whoever signs in when no account was used here', () async {
+      await BackupService().restoreFromJsonString(backup());
+      await signIn(b);
+      expect(subs.get('gym')!.ownerUid, b);
+      expect((await cloud(b).doc('gym').get()).exists, isTrue);
+    });
+  });
+
+  test('a restored backup is kept when another account signs in first',
+      () async {
+    await signIn(a);
+    await signOut();
+    await BackupService().restoreFromJsonString(backup());
+    await signIn(b);
+    expect(subs.isEmpty, isTrue);
+    await signOut();
+    await signIn(a);
+    expect(subs.get('gym'), isNotNull);
+    expect((await cloud(a).doc('gym').get()).exists, isTrue);
+  });
+
+  test("a restored backup of the owner doesn't replace the member's copy",
+      () async {
+    await cloud(b).doc('gym').set(sub('gym', owner: a, price: 25).toJson());
+    await BackupService().restoreFromJsonString(backup());
+    await signIn(b);
+    expect((subs.get('gym')!.ownerUid, subs.get('gym')!.price), (a, 25));
+    expect((await cloud(b).doc('gym').get()).data()!['price'], 25);
+  });
+
+  test("another account's sub never replaces the user's own", () async {
+    await signIn(b);
+    await cloud(b).doc('gym').set(sub('gym', owner: b).toJson());
+    await subs.put(
+      'gym',
+      sub('gym', owner: a, price: 50, updatedAt: DateTime(2026, 12, 9)),
+    );
+    await SyncService().pushSubscription(b, subs.get('gym')!);
+    await settle();
+    expect(subs.get('gym')!.ownerUid, b);
+    expect((await cloud(b).doc('gym').get()).data()!['price'], 100);
+  });
+
+  group('a version left here before 1.1.0', () {
+    setUp(() => cloud(a).doc('gym').set(sub('gym', owner: a).toJson()));
+
+    test('that is a copy does not count, even when the split has ended',
+        () async {
+      await subs.put(
+        'gym',
+        sub('gym', owner: a, price: 50, updatedAt: DateTime(2026, 12, 9)),
+      );
+      await signIn(a);
+      expect(subs.get('gym')!.price, 100);
+      expect((await cloud(a).doc('gym').get()).data()!['price'], 100);
+    });
+
+    test("with a price the user lowered is the user's own", () async {
+      await subs.put(
+        'gym',
+        sub('gym', owner: a, price: 50, updatedAt: DateTime(2026, 12, 9))
+            .copyWith(
+          priceHistory: [
+            {'price': 100.0, 'currency': 'USD', 'date': '2026-12-09'},
+          ],
+        ),
+      );
+      await signIn(a);
+      expect((await cloud(a).doc('gym').get()).data()!['price'], 50);
+    });
+  });
+
+  test("an outdated copy with a later time doesn't replace the account's",
+      () async {
+    await household({a, b});
+    await cloud(b).doc('gym').set(sub('gym', owner: a, price: 60).toJson());
+    await signIn(b);
+    await signOut();
+    // Made while the clock was a day ahead.
+    await subs.put(
+      'gym',
+      sub('gym', owner: a, price: 50, updatedAt: DateTime(2026, 12, 9)),
+    );
+    await signIn(b);
+    expect(subs.get('gym')!.price, 60);
+    expect((await cloud(b).doc('gym').get()).data()!['price'], 60);
+  });
+
+  test('a sub deleted elsewhere is not put back by a change to all', () async {
+    for (final id in ['gym', 'tv']) {
+      await cloud(a).doc(id).set(sub(id, owner: a).toJson());
+    }
+    await signIn(a);
+    final app = appFor(a);
+    var deleted = false;
+    SyncService.debugFirestoreOverride = WhileUploading(fs, () async {
+      if (deleted) return;
+      deleted = true;
+      await cloud(a).doc('tv').delete();
+      await settle();
+    });
+    await app.applyHouseholdVisibility(shareAll: false);
+    await settle();
+    expect(subs.get('tv'), isNull);
+    expect((await cloud(a).doc('tv').get()).exists, isFalse);
+    expect(subs.get('gym'), isNotNull);
+  });
+
+  test('a sub restored offline outlasts its removal from the account',
+      () async {
+    await cloud(a).doc('gym').set(
+          sub('gym', owner: a)
+              .copyWith(deletedAt: DateTime.now())
+              .toJson(),
+        );
+    await signIn(a);
+    final app = appFor(a);
+    SyncService.debugFirestoreOverride = NoUploads(fs);
+    await app.restoreFromRecentlyDeleted('gym');
+    await settle();
+    await cloud(a).doc('gym').delete();
+    await settle();
+    SyncService.debugFirestoreOverride = fs;
+    await SyncService().drainPendingOps(a);
+    await settle();
+    expect(subs.get('gym')!.deletedAt, isNull);
+    expect((await cloud(a).doc('gym').get()).exists, isTrue);
+  });
+
+  test('what is queued during a replay of the queue is sent, too', () async {
+    for (final id in ['gym', 'tv']) {
+      await cloud(a).doc(id).set(sub(id, owner: a).toJson());
+    }
+    await signIn(a);
+    await SyncQueue().enqueuePush(a, 'gym');
+    var queued = false;
+    SyncService.debugFirestoreOverride = WhileUploading(fs, () async {
+      if (queued) return;
+      queued = true;
+      await subs.put(
+        'tv',
+        sub('tv', owner: a, price: 120, updatedAt: DateTime(2026, 12, 9)),
+      );
+      await SyncQueue().enqueuePush(a, 'tv');
+      await SyncService().drainPendingOps(a);
+    });
+    await SyncService().drainPendingOps(a);
+    expect(SyncQueue().isEmpty, isTrue);
+    expect((await cloud(a).doc('tv').get()).data()!['price'], 120);
+  });
+
+  test('prices set at the same moment end up the same everywhere', () async {
+    final moment = DateTime(2026, 12, 9);
+    await cloud(a)
+        .doc('gym')
+        .set(sub('gym', owner: a, price: 110, updatedAt: moment).toJson());
+    await signIn(a);
+    await signOut();
+    await subs.put('gym', sub('gym', owner: a, price: 120, updatedAt: moment));
+    await signIn(a);
+    expect(subs.get('gym')!.price, 110);
+  });
+
+  test('an edit does not outlast a permanent delete made elsewhere', () async {
+    await cloud(a).doc('gym').set(sub('gym', owner: a).toJson());
+    await signIn(a);
+    // As on the first start after updating from a version without a ledger.
+    await AccountLedger().forgetSynced(a);
+    SyncService.debugFirestoreOverride = NoUploads(fs);
+    await appFor(a).updateSubscription(subs.get('gym')!.copyWith(price: 120));
+    await cloud(a).doc('gym').delete();
+    await settle();
+    expect(subs.get('gym'), isNull);
+  });
+
+  test('a sub is restored even if it is removed at that very moment',
+      () async {
+    await cloud(a).doc('gym').set(
+          sub('gym', owner: a).copyWith(deletedAt: DateTime.now()).toJson(),
+        );
+    await signIn(a);
+    final restored = appFor(a).restoreFromRecentlyDeleted('gym');
+    await cloud(a).doc('gym').delete();
+    await restored;
+    await settle();
+    expect(subs.get('gym')!.deletedAt, isNull);
+    expect((await cloud(a).doc('gym').get()).exists, isTrue);
+  });
+
+  test('a copy made again during a sync stays', () async {
+    await household({a, b});
+    await cloud(b).doc('book').set(sub('book', owner: b).toJson());
+    await cloud(b).doc('gym').set(sub('gym', owner: a, price: 50).toJson());
+    await signIn(b);
+    await signOut();
+    await subs.put(
+      'book',
+      sub('book', owner: b, price: 9, updatedAt: DateTime(2026, 12, 8)),
+    );
+    // While the book uploads, after everything was read.
+    SyncService.debugFirestoreOverride = WhileUploading(
+      fs,
+      () => subs.put('gym', sub('gym', owner: a, price: 60)),
+    );
+    await SyncService().initialize(b);
+    expect(subs.get('gym')!.price, 60);
   });
 }

@@ -33,6 +33,7 @@ class _FakeNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   Future<void> updateSubscription(
     Subscription subscription, {
     bool? sharedWithAll,
+    Subscription? before,
   }) async {
     calls.add('update ${subscription.id}');
     updated = subscription;

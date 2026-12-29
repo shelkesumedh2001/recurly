@@ -45,7 +45,8 @@ class Subscription extends HiveObject { // For recently deleted feature
     this.paymentMethod,
     bool? sharedWithAll,
     DateTime? sharingChosenAt,
-  })  : sharedWithAll = sharedWithAll ?? householdVisible,
+  })  : sharingFromBefore = sharedWithAll == null,
+        sharedWithAll = sharedWithAll ?? householdVisible,
         sharingChosenAt = _toMilliseconds(
           sharingChosenAt ??
               // Hidden before 1.1.0, which didn't record when: it can't have
@@ -105,7 +106,7 @@ class Subscription extends HiveObject { // For recently deleted feature
       paymentMethod: json['paymentMethod'] as String?,
       sharedWithAll: sharing.withAll,
       sharingChosenAt: sharing.at,
-    );
+    )..sharingFromBefore = json['sharedWithAll'] == null;
   }
 
   /// The choice of who sees the sub in [json], last changed at [changedAt].
@@ -262,6 +263,11 @@ class Subscription extends HiveObject { // For recently deleted feature
   /// which may not have heard of the choice.
   @HiveField(29)
   final DateTime? sharingChosenAt;
+
+  /// Whether this was stored by a version before 1.1.0 and hasn't been changed
+  /// since. [sharingChosenAt] is a guess then: all that is known is what held
+  /// at this version. Not stored itself.
+  bool sharingFromBefore;
 
   SharingChoice get sharing => (withAll: sharedWithAll, at: sharingChosenAt);
 
@@ -496,7 +502,8 @@ class Subscription extends HiveObject { // For recently deleted feature
           clearPaymentMethod ? null : (paymentMethod ?? this.paymentMethod),
       sharedWithAll: (sharing ?? this.sharing).withAll,
       sharingChosenAt: (sharing ?? this.sharing).at,
-    );
+    )..sharingFromBefore =
+        sharingFromBefore && sharing == null && updatedAt == null;
   }
 
   /// This sub, split and shown to the household the way [current] is now.

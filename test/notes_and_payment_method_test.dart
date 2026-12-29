@@ -30,6 +30,7 @@ class _RecordingNotifier extends SubscriptionNotifier {
   Future<void> updateSubscription(
     Subscription subscription, {
     bool? sharedWithAll,
+    Subscription? before,
   }) async =>
       saved = subscription;
 }
