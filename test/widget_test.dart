@@ -308,6 +308,29 @@ void main() {
       });
     });
 
+    testWidgets('the keyboard stays closed after picking a date',
+        (WidgetTester tester) async {
+      await withClock(Clock.fixed(now), () async {
+        await openSheet(tester);
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Price'),
+          '7.50',
+        );
+        expect(tester.testTextInput.isVisible, isTrue);
+
+        final date = find.text('Select date');
+        await tester.ensureVisible(date);
+        await tester.pumpAndSettle();
+        await tester.tap(date);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Select date'), findsNothing);
+        expect(tester.testTextInput.isVisible, isFalse);
+      });
+    });
+
     testWidgets('a day chip fills the date and clears the error',
         (WidgetTester tester) async {
       await withClock(Clock.fixed(now), () async {

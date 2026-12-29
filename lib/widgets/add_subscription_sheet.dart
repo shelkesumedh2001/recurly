@@ -832,9 +832,14 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
     }
   }
 
+  /// Before a dialog: it would come back with the focus once that closes, and
+  /// cover the rest of the form.
+  void _closeKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+
   /// Show date picker
   Future<void> _selectDate(BuildContext context) async {
     final current = _nextBillDate;
+    _closeKeyboard();
     final picked = await showDatePicker(
       context: context,
       initialDate: current != null && _isSelectableBillDate(current)
@@ -1252,6 +1257,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
     var initial = _trialEndDate ?? addCalendarDays(_today, 7);
     if (initial.isBefore(_today)) initial = _today;
     if (initial.isAfter(last)) initial = last;
+    _closeKeyboard();
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
