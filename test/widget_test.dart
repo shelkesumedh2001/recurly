@@ -15,6 +15,7 @@ import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
 import 'package:monthglass/providers/auth_providers.dart';
 import 'package:monthglass/providers/preferences_providers.dart';
+import 'package:monthglass/providers/sync_providers.dart';
 import 'package:monthglass/screens/main_navigation.dart';
 import 'package:monthglass/screens/onboarding_screen.dart';
 import 'package:monthglass/services/budget_service.dart';
@@ -81,11 +82,12 @@ void main() {
     );
   }
 
-  Widget bootApp() => ProviderScope(
+  Widget bootApp({List<Override> overrides = const []}) => ProviderScope(
         overrides: [
           // Signed-out session: FirebaseAuth's real stream needs platform
           // channels that don't exist in tests.
           authStateProvider.overrideWith((ref) => Stream.value(null)),
+          ...overrides,
         ],
         child: const MonthglassApp(),
       );
@@ -178,6 +180,57 @@ void main() {
     NotificationService().tappedPayload.value = 'sub-1';
     await settle();
     expect(find.text('A sheet'), findsOneWidget);
+  });
+
+  testWidgets('the question about reminders waits for the page on top',
+      (WidgetTester tester) async {
+    await setOnboardingComplete(tester, true);
+    final box = Hive.box<Subscription>('smoke_subscriptions');
+    await tester.runAsync(
+      () => box.put(
+        'synced',
+        Subscription(
+          id: 'synced',
+          name: 'Netflix',
+          price: 15.49,
+          currency: 'USD',
+          billingCycle: BillingCycle.monthly,
+          category: SubscriptionCategory.entertainment,
+          firstBillDate: DateTime(2026, 1, 22),
+          createdAt: DateTime(2026),
+        ),
+      ),
+    );
+    addTearDown(() => tester.runAsync(() => box.delete('synced')));
+    await tester.pumpWidget(
+      bootApp(
+        overrides: [
+          notificationServiceProvider
+              .overrideWithValue(_StubNotificationService(permission: false)),
+        ],
+      ),
+    );
+    await tester.pump();
+    final home = tester.element(find.byType(MainNavigation));
+    final navigator = Navigator.of(home);
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    // Signing in: the sync is done before the sign-in page has closed.
+    unawaited(navigator.push<void>(
+      MaterialPageRoute(builder: (_) => const Scaffold(body: Text('Sign in'))),
+    ),);
+    await settle();
+    ProviderScope.containerOf(home).read(firstSyncDoneProvider.notifier).state =
+        true;
+    await settle();
+    expect(find.text('Want a heads-up before it bills?'), findsNothing);
+
+    navigator.pop();
+    await settle();
+    expect(find.text('Want a heads-up before it bills?'), findsOneWidget);
   });
 
   testWidgets('Fresh install boots into the onboarding theme picker',
@@ -817,6 +870,13 @@ void main() {
 /// implements-plus-noSuchMethod stands in for it; only Future-returning
 /// members are ever reached from the save flow.
 class _StubNotificationService implements NotificationService {
+  _StubNotificationService({this.permission = true});
+
+  final bool permission;
+
+  @override
+  Future<bool> hasPermission() async => permission;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
 }

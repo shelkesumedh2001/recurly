@@ -89,11 +89,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
+  /// The first sync is done, but the question about reminders still waits
+  /// for the screen on top (signing in is one) to close.
+  bool _remindersToOffer = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_remindersToOffer || !_isOnTop) return;
+    _remindersToOffer = false;
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _offerRemindersAfterSync());
+  }
+
+  /// Asking also makes [didChangeDependencies] run when the answer changes.
+  bool get _isOnTop => ModalRoute.of(context)?.isCurrent ?? false;
+
   /// Signing in on a new phone brings the subscriptions but not Android's
   /// permission to notify, so their reminders would stay silent. The primer
-  /// asks once; if another screen is on top now, the next start does.
+  /// asks once.
   Future<void> _offerRemindersAfterSync() async {
-    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    if (!mounted) return;
+    if (!_isOnTop) {
+      _remindersToOffer = true;
+      return;
+    }
     final next = soonestRenewal(ref.read(subscriptionProvider).value ?? []);
     if (next != null) await maybeShowNotificationPrimer(context, ref, next);
   }
