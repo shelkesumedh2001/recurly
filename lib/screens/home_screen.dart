@@ -479,11 +479,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, stack) => _buildErrorState(context, error.toString()),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddSubscriptionSheet,
-        tooltip: 'Add subscription',
-        elevation: 2,
-        child: const Icon(Icons.add, size: 28),
+      floatingActionButton: LayoutBuilder(
+        // On a turned phone the keyboard leaves so little that the button
+        // would cover the ones of the app bar.
+        builder: (context, page) => page.maxHeight < 200
+            ? const SizedBox.shrink()
+            : FloatingActionButton(
+                onPressed: _showAddSubscriptionSheet,
+                tooltip: 'Add subscription',
+                elevation: 2,
+                child: const Icon(Icons.add, size: 28),
+              ),
       ),
     );
   }

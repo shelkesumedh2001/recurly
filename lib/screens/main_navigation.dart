@@ -123,6 +123,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               onDestinationSelected: _onItemTapped,
               labelType: NavigationRailLabelType.all,
               groupAlignment: -0.85,
+              // Little is left of it above the keyboard of a turned phone.
+              scrollable: true,
               destinations: [
                 for (final d in _destinations)
                   NavigationRailDestination(

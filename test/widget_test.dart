@@ -267,6 +267,23 @@ void main() {
     expect(page.padding.left, 0);
   });
 
+  testWidgets('the add button stays off the app bar above the keyboard',
+      (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 360);
+    addTearDown(tester.view.reset);
+    await setOnboardingComplete(tester, true);
+    await tester.pumpWidget(bootApp());
+    await tester.pump();
+    expect(find.byTooltip('Add subscription'), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+    await tester.pump();
+    expect(find.byTooltip('Add subscription'), findsNothing);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pump();
+    expect(find.byTooltip('Add subscription'), findsOneWidget);
+  });
+
   testWidgets('the question about reminders waits for the page on top',
       (WidgetTester tester) async {
     await setOnboardingComplete(tester, true);
