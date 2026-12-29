@@ -11,6 +11,7 @@ import 'package:timezone/timezone.dart' as tz;
 import 'providers/currency_providers.dart';
 import 'providers/preferences_providers.dart';
 import 'providers/theme_providers.dart';
+import 'providers/today_provider.dart';
 import 'screens/main_navigation.dart';
 import 'screens/onboarding_screen.dart';
 import 'services/budget_service.dart';
@@ -204,21 +205,23 @@ class MonthglassApp extends ConsumerWidget {
       preferencesProvider.select((p) => p.onboardingComplete),
     );
 
-    return MaterialApp(
-      title: AppConstants.appName,
-      debugShowCheckedModeBanner: false,
-      scaffoldMessengerKey: rootScaffoldMessengerKey,
-      navigatorKey: rootNavigatorKey,
+    return DayWatcher(
+      child: MaterialApp(
+        title: AppConstants.appName,
+        debugShowCheckedModeBanner: false,
+        scaffoldMessengerKey: rootScaffoldMessengerKey,
+        navigatorKey: rootNavigatorKey,
 
-      // Theme configuration from providers
-      theme: lightTheme,
-      darkTheme: darkTheme,
-      themeMode: themeMode,
+        // Theme configuration from providers
+        theme: lightTheme,
+        darkTheme: darkTheme,
+        themeMode: themeMode,
 
-      // First-run onboarding (theme picker) → then the main navigation.
-      home: onboardingComplete
-          ? const MainNavigation()
-          : const OnboardingScreen(),
+        // First-run onboarding (theme picker) → then the main navigation.
+        home: onboardingComplete
+            ? const MainNavigation()
+            : const OnboardingScreen(),
+      ),
     );
   }
 }

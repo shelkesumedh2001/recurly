@@ -15,6 +15,7 @@ import '../providers/preferences_providers.dart';
 import '../providers/split_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../providers/sync_providers.dart';
+import '../providers/today_provider.dart';
 import '../services/currency_service.dart';
 import '../theme/app_tokens.dart';
 import '../utils/adaptive.dart';
@@ -205,6 +206,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    ref.watch(todayProvider);
     final subscriptionsAsync = ref.watch(filteredSubscriptionsProvider);
     final spendViewMode = ref.watch(spendViewModeProvider);
     final isInHousehold = ref.watch(isInHouseholdProvider);

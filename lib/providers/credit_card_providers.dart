@@ -10,6 +10,7 @@ import '../utils/spend_history.dart';
 import 'currency_providers.dart';
 import 'preferences_providers.dart';
 import 'subscription_providers.dart';
+import 'today_provider.dart';
 
 /// Provider for the credit card service singleton
 final creditCardServiceProvider = Provider<CreditCardService>((ref) {
@@ -119,10 +120,11 @@ typedef CardCharge = ({Subscription subscription, DateTime date});
 
 /// Every bill on the card's currently accumulating statement (after the
 /// previous cutoff, up to the next one), in date order: those already charged
-/// as well as those still to come. Worked out anew whenever the cards are
-/// opened, as the statement period moves with the date.
+/// as well as those still to come. The statement period moves with
+/// the date.
 final cardStatementChargesProvider =
     Provider.autoDispose.family<List<CardCharge>, String>((ref, cardId) {
+  ref.watch(todayProvider);
   final card = ref.watch(cardByIdProvider(cardId));
   if (card == null) return const [];
   final subs = [

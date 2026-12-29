@@ -21,6 +21,7 @@ import 'auth_providers.dart';
 import 'currency_providers.dart';
 import 'preferences_providers.dart';
 import 'sync_providers.dart';
+import 'today_provider.dart';
 
 /// Provider for the database service singleton
 final databaseServiceProvider = Provider<DatabaseService>((ref) {
@@ -42,6 +43,8 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     // hot reload — without silently overwriting each other.
     SyncService().remoteDataChangeTicker.addListener(_onRemoteTick);
     SyncService().splitCopiesChanged.addListener(_onSplitCopiesChanged);
+    // What bills next, and which trials have ended, changes with the date.
+    _ref.listen(todayProvider, (_, __) => resort());
   }
 
   /// Split copies follow the owner's doc (bill date, archive, delete), so
@@ -406,7 +409,7 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     }
   }
 
-  /// Apply a sort mode that was just chosen.
+  /// Put the list in order again, after a sort mode was chosen or on a new day.
   void resort() {
     final current = state.value;
     if (current != null) state = AsyncValue.data(_applySortMode([...current]));
@@ -457,6 +460,7 @@ final isProUserProvider = StateProvider<bool>((ref) => false);
 
 /// Provider for subscriptions expiring soon (within 7 days)
 final subscriptionsExpiringSoonProvider = Provider<List<Subscription>>((ref) {
+  ref.watch(todayProvider);
   final subscriptionsAsync = ref.watch(subscriptionProvider);
 
   return subscriptionsAsync.when(

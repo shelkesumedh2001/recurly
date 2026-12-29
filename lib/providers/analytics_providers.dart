@@ -15,6 +15,7 @@ import 'category_providers.dart';
 import 'currency_providers.dart';
 import 'household_providers.dart';
 import 'subscription_providers.dart';
+import 'today_provider.dart';
 
 /// Provider for spending by category (converted to display currency so
 /// mixed-currency subscriptions aggregate correctly).
@@ -95,6 +96,7 @@ final subscriptionCountOverTimeProvider = Provider<List<SubscriptionCountData>>(
 
   return subscriptionsAsync.when(
     data: (subscriptions) {
+      ref.watch(todayProvider);
       final now = clock.now();
       final List<SubscriptionCountData> countData = [];
 
@@ -197,6 +199,7 @@ final spendHistoryProvider = Provider<List<MonthSpend>>((ref) {
   final currencyService = ref.watch(currencyServiceProvider);
   final shareOf = ref.watch(myShareOfProvider);
 
+  ref.watch(todayProvider);
   return subscriptionsAsync.when(
     data: (subscriptions) => computeSpendHistory(
       subscriptions: [...subscriptions, ...ref.watch(datedArchivedProvider)],
@@ -255,6 +258,7 @@ final monthlyComparisonProvider = Provider<MonthlyComparison?>((ref) {
       // Last month still had the subs archived since then.
       final withArchived = [...subscriptions, ...ref.watch(datedArchivedProvider)];
 
+      ref.watch(todayProvider);
       final now = clock.now();
       final thisMonth = DateTime(now.year, now.month, 1);
       final lastMonth = DateTime(now.year, now.month - 1, 1);
@@ -307,6 +311,7 @@ final upcomingRenewalsProvider = Provider<List<UpcomingRenewal>>((ref) {
 
   return subscriptionsAsync.when(
     data: (subscriptions) {
+      ref.watch(todayProvider);
       final now = clock.now();
       final today = DateTime(now.year, now.month, now.day);
       final cutoff = addCalendarDays(today, 30);

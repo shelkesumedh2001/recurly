@@ -9,6 +9,7 @@ import '../../models/subscription.dart';
 import '../../providers/credit_card_providers.dart';
 import '../../providers/currency_providers.dart';
 import '../../providers/subscription_providers.dart';
+import '../../providers/today_provider.dart';
 import '../../theme/app_tokens.dart';
 import '../../utils/billing_cycle.dart';
 import '../../utils/card_dates.dart';
@@ -30,6 +31,7 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    ref.watch(todayProvider);
     final subscriptionsAsync = ref.watch(subscriptionProvider);
 
     final cards = ref.watch(creditCardsProvider);

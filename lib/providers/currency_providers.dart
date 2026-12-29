@@ -15,6 +15,7 @@ import '../utils/split_copies.dart';
 import 'auth_providers.dart';
 import 'preferences_providers.dart';
 import 'subscription_providers.dart';
+import 'today_provider.dart';
 
 /// Currency service singleton provider
 final currencyServiceProvider = Provider<CurrencyService>((ref) {
@@ -165,6 +166,7 @@ final conversionUnavailableProvider = Provider<bool>((ref) {
 
   // Archived ones still count towards this month and the open card statement
   // for a while.
+  ref.watch(todayProvider);
   final recently = clock.now().subtract(const Duration(days: 62));
   final counted = [
     ...subscriptions.where((s) => !s.isArchived && s.deletedAt == null),

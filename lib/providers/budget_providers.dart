@@ -11,6 +11,7 @@ import '../utils/spend_history.dart';
 import 'category_providers.dart';
 import 'currency_providers.dart';
 import 'subscription_providers.dart';
+import 'today_provider.dart';
 
 /// Budget service singleton provider
 final budgetServiceProvider = Provider<BudgetService>((ref) {
@@ -305,6 +306,7 @@ final budgetForecastProvider = Provider<BudgetForecast?>((ref) {
   final service = ref.read(currencyServiceProvider);
   final shareOf = ref.watch(myShareOfProvider);
 
+  ref.watch(todayProvider);
   return BudgetForecast.forMonth(
     subscriptions: [...subscriptions, ...ref.watch(datedArchivedProvider)],
     today: clock.now(),
