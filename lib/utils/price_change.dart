@@ -28,6 +28,8 @@ double priceSinceLastChange(Subscription sub) {
     // 500.49999999999994 would be shown as 500 instead of 501.
     return double.parse(price.toStringAsFixed(6));
   }
+  // It was free before.
+  if (last?['newPrice'] case final num price) return price.toDouble();
   final changedAt = DateTime.tryParse(last?['date'] as String? ?? '');
   final end = sub.trialEndDate;
   if (!sub.isFreeTrial || changedAt == null || end == null) return sub.price;

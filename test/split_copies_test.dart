@@ -379,4 +379,15 @@ void main() {
     );
     expect(priceSinceLastChange(sub), 500.5);
   });
+
+  test('the first price of something free is kept, also for a member', () {
+    final own = _sub('gym', 9, splitWith: _split(b, 50)).copyWith(
+      priceHistory: [
+        {'price': 0.0, 'newPrice': 1.0, 'date': '2026-12-01'},
+      ],
+    );
+    expect(priceSinceLastChange(own), 1);
+    final copy = partnerCopyFor(own, ownerUid: a, myUid: b)!;
+    expect(priceSinceLastChange(copy), 0.5);
+  });
 }

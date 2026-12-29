@@ -947,7 +947,10 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
               // Not the new price itself: a member's copy has these entries
               // scaled to their share, and versions before 1.1.0 only know
               // to do that with the old one.
-              if (oldCharge > 0) 'factor': newCharge / oldCharge,
+              if (oldCharge > 0)
+                'factor': newCharge / oldCharge
+              else
+                'newPrice': newCharge,
               'currency': existing.currency,
               'date': clock.now().toIso8601String(),
             },

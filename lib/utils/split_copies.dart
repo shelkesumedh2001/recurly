@@ -155,7 +155,13 @@ Subscription? partnerCopyFor(
         ownerSub.priceAfterTrial == null ? null : ownerSub.priceAfterTrial! * share,
     ownerUid: ownerUid,
     priceHistory: ownerSub.priceHistory
-        ?.map((e) => {...e, 'price': (e['price'] as num) * share})
+        ?.map(
+          (e) => {
+            ...e,
+            'price': (e['price'] as num) * share,
+            if (e['newPrice'] case final num price) 'newPrice': price * share,
+          },
+        )
         .toList(),
     customDays: ownerSub.customDays,
     // The owner's custom category: resolved from their synced categories.
