@@ -142,10 +142,24 @@ final displayBudgetProvider = Provider<DisplayBudget>((ref) {
   return (settings: settings.withLimits(roundMoney), converted: converted);
 });
 
-/// The limits to compare spending with: none until they are converted.
+/// Whether prices can't be converted yet because there are no exchange rates
+/// at all, as after installing without a connection. ₹1,000 would count as
+/// \$1,000.
+final awaitingRatesProvider = Provider<bool>((ref) {
+  final display = ref.watch(displayCurrencyProvider);
+  final rates = ref.watch(exchangeRatesProvider).value ??
+      ref.watch(currencyServiceProvider).getCachedRates();
+  if (rates != null) return false;
+  final subs = ref.watch(subscriptionProvider).value ?? const [];
+  return subs.any((sub) => sub.currency != display);
+});
+
+/// The limits to compare spending with: none until they, and the prices, are
+/// converted.
 final _comparableBudgetProvider = Provider<BudgetSettings>((ref) {
   final (:settings, :converted) = ref.watch(displayBudgetProvider);
-  return converted ? settings : BudgetSettings();
+  final comparable = converted && !ref.watch(awaitingRatesProvider);
+  return comparable ? settings : BudgetSettings();
 });
 
 /// Budget usage percentage provider (0.0 to 1.0+)

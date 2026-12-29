@@ -29,6 +29,7 @@ void main() {
             converted: done,
           );
         }),
+        awaitingRatesProvider.overrideWithValue(false),
         convertedTotalSpendProvider.overrideWithValue(0),
         categorySpendByNameProvider.overrideWithValue(const {}),
       ],
