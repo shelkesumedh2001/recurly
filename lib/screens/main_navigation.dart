@@ -133,7 +133,14 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               ],
             ),
             VerticalDivider(width: 1, thickness: 1, color: divider),
-            Expanded(child: body),
+            // The rail already keeps clear of a camera on the left.
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeLeft: true,
+                child: body,
+              ),
+            ),
           ],
         ),
       );

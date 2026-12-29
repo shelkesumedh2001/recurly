@@ -112,6 +112,25 @@ void main() {
     expect(find.byType(MainNavigation), findsOneWidget);
   });
 
+  testWidgets('a camera beside the side rail moves the pages only once',
+      (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 700);
+    addTearDown(tester.view.reset);
+    await setOnboardingComplete(tester, true);
+    await tester.pumpWidget(bootApp());
+    await tester.pump();
+
+    double gap() =>
+        tester.getTopLeft(find.text('Monthglass')).dx -
+        tester.getTopRight(find.byType(NavigationRail)).dx;
+    final usual = gap();
+
+    tester.view.padding = const FakeViewPadding(left: 60);
+    await tester.pump();
+    expect(gap(), usual);
+  });
+
   testWidgets('Home shows the full app name on a narrow phone',
       (WidgetTester tester) async {
     tester.view.devicePixelRatio = 1;
