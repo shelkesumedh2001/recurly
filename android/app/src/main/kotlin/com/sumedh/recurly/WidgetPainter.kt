@@ -265,12 +265,16 @@ class WidgetPainter(
             badge(next, pad + 9f, y, 9f)
             val amount = min(measure(next.amount, 13f, medium), w * 0.35f)
             label(next.amount, w - pad, y + 4.5f, 13f, palette.text, medium, Paint.Align.RIGHT, amount, shrink = true)
-            label(
-                "${next.name}, ${whenText(next).replaceFirstChar { it.lowercaseChar() }}".let {
-                    if (next.daysAway <= 1) it else "${next.name}, ${whenText(next)}"
-                },
-                pad + 26f, y + 4.5f, 13f, palette.text, maxWidth = w - pad * 2 - 34f - amount,
+            val room = w - pad * 2 - 34f - amount
+            val due = ", " + whenText(next).let {
+                if (next.daysAway <= 1) it.lowercase(Locale.ENGLISH) else it
+            }
+            // A long name is cut before the day it is due.
+            val name = cut(
+                next.name, 13f, regular,
+                max(room - measure(due, 13f, regular), room * 0.4f),
             )
+            label("$name$due", pad + 26f, y + 4.5f, 13f, palette.text, maxWidth = room)
         }
     }
 
@@ -405,6 +409,11 @@ class WidgetPainter(
         return text.measureText(value)
     }
 
+    /** [value], ending in "…" when it is wider than [maxWidth]. */
+    private fun cut(value: String, size: Float, face: Typeface, maxWidth: Float): String =
+        if (measure(value, size, face) <= maxWidth) value
+        else TextUtils.ellipsize(value, text, maxWidth, TextUtils.TruncateAt.END).toString()
+
     /**
      * One line of text. When it is too long it is cut with "…", or with
      * [shrink] made smaller until it fits, so an amount is never cut.
@@ -420,12 +429,11 @@ class WidgetPainter(
         maxWidth: Float = Float.MAX_VALUE,
         shrink: Boolean = false,
     ) {
-        val width = measure(value, size, face)
+        val shown = if (shrink) value else cut(value, size, face, maxWidth)
+        val width = measure(shown, size, face)
         if (shrink && width > maxWidth) text.textSize = size * maxWidth / width
         text.color = color
         text.textAlign = align
-        val shown = if (shrink || width <= maxWidth) value
-        else TextUtils.ellipsize(value, text, maxWidth, TextUtils.TruncateAt.END).toString()
         canvas.drawText(shown, x, y, text)
     }
 
