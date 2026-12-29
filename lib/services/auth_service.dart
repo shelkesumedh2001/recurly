@@ -75,16 +75,8 @@ class AuthService {
       password: password,
     );
     // The account exists and the user is signed in from here on: a dropped
-    // network in the steps below must not show "sign-up failed".
-    // ensureProfile() retries on the next auth change / app start.
-    final user = userCredential.user!;
-    _pendingDisplayNames[user.uid] = displayName;
-    try {
-      await user.updateDisplayName(displayName);
-    } catch (e) {
-      debugPrint('Sign-up: setting the display name failed: $e');
-    }
-    await _profileAfterSignIn(user, displayName: displayName);
+    // network must not show "sign-up failed".
+    await _profileAfterSignIn(userCredential.user!, displayName: displayName);
     return userCredential;
   }
 
@@ -114,15 +106,7 @@ class AuthService {
       appleCredential.familyName,
     ].where((n) => n != null).join(' ');
 
-    if (name.isNotEmpty) {
-      await userCredential.user?.updateDisplayName(name);
-    }
-
-    if (name.isNotEmpty) _pendingDisplayNames[userCredential.user!.uid] = name;
-    await _profileAfterSignIn(
-      userCredential.user!,
-      displayName: name.isNotEmpty ? name : null,
-    );
+    await _profileAfterSignIn(userCredential.user!, displayName: name);
     return userCredential;
   }
 
@@ -348,16 +332,17 @@ class AuthService {
   /// write hasn't landed yet, so a later [ensureProfile] can still use them.
   final Map<String, String> _pendingDisplayNames = {};
 
-  /// Profile step after a successful sign-in. Never throws: the user IS
-  /// signed in, and [ensureProfile] (run on every auth change) repairs a
-  /// missing profile once the network is back.
-  Future<void> _profileAfterSignIn(User user, {String? displayName}) async {
-    try {
-      await _ensureUserProfile(user, displayName: displayName);
-      _pendingDisplayNames.remove(user.uid);
-    } catch (e) {
-      debugPrint('Profile write after sign-in failed (will retry): $e');
-    }
+  /// What is left to do after a successful sign-in: note [displayName], if a
+  /// new one was given, and see to the profile. Never throws and doesn't wait
+  /// for a lost connection: the user IS signed in, and [ensureProfile] (run on
+  /// every auth change) makes up for what is missing.
+  Future<void> _profileAfterSignIn(User user, {String displayName = ''}) async {
+    if (displayName.isNotEmpty) _pendingDisplayNames[user.uid] = displayName;
+    final done = await attemptAll([
+      if (displayName.isNotEmpty) () => user.updateDisplayName(displayName),
+      () => _ensureUserProfile(user, displayName: displayName),
+    ]);
+    if (done) _pendingDisplayNames.remove(user.uid);
   }
 
   /// Make sure users/{uid} exists for [user]. Idempotent; called on every
@@ -367,7 +352,7 @@ class AuthService {
     final displayName = _pendingDisplayNames[user.uid];
     if (displayName != null && (user.displayName ?? '').isEmpty) {
       try {
-        await user.updateDisplayName(displayName);
+        await user.updateDisplayName(displayName).timeout(_limit);
       } catch (e) {
         debugPrint('Retrying display name failed: $e');
       }
@@ -409,26 +394,20 @@ class AuthService {
   }
 
   /// Ensure user profile exists in Firestore after sign-in
-  Future<void> _ensureUserProfile(User user, {String? displayName}) async {
-    final doc = await _firestore.collection('users').doc(user.uid).get();
-    if (!doc.exists) {
-      final profile = UserProfile(
-        uid: user.uid,
-        displayName: displayName ?? user.displayName ?? '',
-        email: user.email ?? '',
-        photoUrl: user.photoURL,
-        isPro: false,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-      await _firestore.collection('users').doc(user.uid).set(profile.toJson());
-    } else {
-      // Update last sign-in info
-      await _firestore.collection('users').doc(user.uid).update({
-        'updatedAt': DateTime.now().toIso8601String(),
-        if (user.photoURL != null) 'photoUrl': user.photoURL,
-      });
-    }
+  Future<void> _ensureUserProfile(User user, {String displayName = ''}) async {
+    final created = await ensureUserProfileDoc(
+      _firestore,
+      uid: user.uid,
+      displayName: displayName.isEmpty ? user.displayName ?? '' : displayName,
+      email: user.email ?? '',
+      photoUrl: user.photoURL,
+    );
+    if (created) return;
+    // Update last sign-in info
+    await _firestore.collection('users').doc(user.uid).update({
+      'updatedAt': DateTime.now().toIso8601String(),
+      if (user.photoURL != null) 'photoUrl': user.photoURL,
+    }).timeout(_limit);
   }
 
   /// Generate a random nonce for Apple Sign In
@@ -448,14 +427,50 @@ class AuthService {
   }
 }
 
-/// Create users/{uid} if it doesn't exist; leave an existing one alone.
+/// How long to wait for an answer before treating the connection as lost.
+const Duration _limit = Duration(seconds: 10);
+
+/// Runs [steps] one after the other, for [limit] at most. None of them can
+/// fail the caller: one that throws doesn't keep the next from running, and
+/// what hangs on a lost connection goes on in the background. Whether all of
+/// it is done.
+@visibleForTesting
+Future<bool> attemptAll(
+  List<Future<void> Function()> steps, {
+  Duration limit = _limit,
+}) async {
+  var done = true;
+  Future<void> run() async {
+    for (final step in steps) {
+      try {
+        await step();
+      } catch (e) {
+        debugPrint('After sign-in, will be tried again: $e');
+        done = false;
+      }
+    }
+  }
+
+  await run().timeout(
+    limit,
+    onTimeout: () {
+      debugPrint('After sign-in: no answer, will be tried again');
+      done = false;
+    },
+  );
+  return done;
+}
+
+/// Create users/{uid} if it doesn't exist. Leave an existing one alone, except
+/// to give it a name if it has none: it can have been created at sign-up
+/// before the name was known. Whether it was created.
 ///
 /// Reads from the server, never the local cache: an offline cache that
 /// hasn't seen the doc would report "missing", and recreating it would
 /// wipe the user's householdId. Offline → throws, nothing written.
 /// The create is a merge that never sets householdId, so even a race with
 /// a household write can't clear it.
-Future<void> ensureUserProfileDoc(
+Future<bool> ensureUserProfileDoc(
   FirebaseFirestore firestore, {
   required String uid,
   required String displayName,
@@ -464,8 +479,15 @@ Future<void> ensureUserProfileDoc(
   DateTime? now,
 }) async {
   final ref = firestore.collection('users').doc(uid);
-  final doc = await ref.get(const GetOptions(source: Source.server));
-  if (doc.exists) return;
+  final doc =
+      await ref.get(const GetOptions(source: Source.server)).timeout(_limit);
+  if (doc.exists) {
+    final name = doc.data()?['displayName'] as String? ?? '';
+    if (name.trim().isEmpty && displayName.isNotEmpty) {
+      await ref.update({'displayName': displayName}).timeout(_limit);
+    }
+    return false;
+  }
   final at = (now ?? DateTime.now()).toIso8601String();
   await ref.set({
     'uid': uid,
@@ -475,5 +497,6 @@ Future<void> ensureUserProfileDoc(
     'isPro': false,
     'createdAt': at,
     'updatedAt': at,
-  }, SetOptions(merge: true),);
+  }, SetOptions(merge: true),).timeout(_limit);
+  return true;
 }

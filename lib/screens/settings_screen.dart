@@ -491,9 +491,10 @@ class SettingsScreen extends ConsumerWidget {
 
     if (isSignedIn) {
       final profile = profileAsync.value;
+      final name = profile?.displayName.trim() ?? '';
       return SettingsTile(
         icon: Icons.person,
-        title: profile?.displayName ?? 'Profile',
+        title: name.isEmpty ? 'Profile' : name,
         subtitle: profile?.email ?? 'Signed in',
         onTap: () {
           Navigator.push(
