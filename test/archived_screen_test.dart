@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthglass/main.dart' show rootNavigatorKey;
@@ -110,5 +111,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(notifier.calls, ['delete tv']);
     await tester.pumpAndSettle(const Duration(seconds: 5));
+  });
+
+  testWidgets('its buttons can be read on a phone, also held sideways',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final size in const [Size(360, 800), Size(800, 360)]) {
+      tester.view.physicalSize = size;
+      await pump(tester);
+      await tester.tap(find.text('TV'));
+      await tester.pumpAndSettle();
+
+      final label = find.text('Delete Forever');
+      expect(
+        tester.renderObject<RenderParagraph>(label).size.height,
+        lessThan(30),
+        reason: 'on one line at $size',
+      );
+      await tester.ensureVisible(find.text('Cancel'));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(label, findsNothing);
+    }
   });
 }
