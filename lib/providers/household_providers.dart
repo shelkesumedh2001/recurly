@@ -1,4 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,7 +8,6 @@ import '../services/household_service.dart';
 import '../services/sync_service.dart';
 import 'auth_providers.dart';
 import 'preferences_providers.dart';
-import 'subscription_providers.dart';
 
 /// Provider for the household service singleton
 final householdServiceProvider = Provider<HouseholdService>((ref) {
@@ -91,39 +91,47 @@ final memberNameSyncProvider = Provider<void>((ref) {
       .catchError((Object e) => debugPrint('Member name update failed: $e'));
 });
 
-/// Self-cleanup: if profile still has householdId but the household doc is gone,
-/// clean up stale householdId, split data, and local references.
+/// How long to wait before looking again whether a household still stands.
+@visibleForTesting
+final householdRetryDelayProvider =
+    Provider<Duration>((ref) => const Duration(seconds: 45));
+
+/// Self-cleanup: when the profile names a household that is gone, or that
+/// doesn't list the user any more, take it off the profile and end the splits.
+/// The change to the profile also stops the household sync.
 final householdCleanupProvider = Provider<void>((ref) {
-  final profile = ref.watch(currentUserProfileProvider).value;
-  final user = ref.watch(currentFirebaseUserProvider);
+  final uid = ref.watch(currentFirebaseUserProvider)?.uid;
+  final householdId =
+      ref.watch(currentUserProfileProvider).valueOrNull?.householdId;
   final household = ref.watch(currentHouseholdProvider);
+  if (uid == null || householdId == null) return;
+  if (household case AsyncData(value: final h)
+      when h == null || !h.members.contains(uid)) {
+    final service = ref.watch(householdServiceProvider);
+    final retryDelay = ref.watch(householdRetryDelayProvider);
+    var active = true;
+    Timer? retry;
+    ref.onDispose(() {
+      active = false;
+      retry?.cancel();
+    });
 
-  if (user == null || profile == null || profile.householdId == null) return;
-
-  // Profile has a householdId, but the household stream resolved to null (deleted)
-  household.whenData((h) {
-    if (h == null && profile.householdId != null) {
-      debugPrint('Household cleanup: clearing stale householdId and split data');
-      final uid = user.uid;
-
-      // 1. Clear householdId from Firestore profile
-      FirebaseFirestore.instance
-          .collection('users')
-          .doc(uid)
-          .update({'householdId': FieldValue.delete()});
-
-      // 2. Clean up own Firestore split data (proposals, reference subs, splitWith)
-      HouseholdService().cleanupOwnSplitData(uid);
-
-      // 3. Clean up local split data (copies + splitWith, archived subs
-      //    too) and push it with a bumped updatedAt.
-      SyncService().syncSplits(uid, members: const {});
-
-      // 4. Stop household sync listener
-      SyncService().disposeHouseholdSync();
-
-      // 5. Reload subscriptions to reflect changes
-      ref.read(subscriptionProvider.notifier).loadSubscriptions();
+    Future<void> cleanUp() async {
+      try {
+        if (!await service.dropStaleMembership(uid, householdId)) return;
+      } catch (e) {
+        // Most likely offline, and nothing else would trigger this again.
+        debugPrint('Household cleanup put off: $e');
+        if (active) retry = Timer(retryDelay, ref.invalidateSelf);
+        return;
+      }
+      debugPrint('Household cleanup: not in $householdId any more');
+      // The cloud's split data (proposals, copies, splitWith), then this
+      // device's.
+      await service.cleanupOwnSplitData(uid);
+      await SyncService().syncSplits(uid, members: const {});
     }
-  });
+
+    unawaited(cleanUp());
+  }
 });

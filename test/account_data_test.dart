@@ -10,7 +10,9 @@ import 'package:hive/hive.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/split_proposal.dart';
 import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/models/user_profile.dart';
 import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/household_providers.dart';
 import 'package:monthglass/providers/preferences_providers.dart';
 import 'package:monthglass/providers/subscription_providers.dart';
 import 'package:monthglass/services/account_ledger.dart';
@@ -804,6 +806,78 @@ void main() {
       expect((await cloud(b).doc('gym').get()).exists, isFalse);
       final h = (await fs.collection('households').doc('h').get()).data()!;
       expect(h['members'], [a]);
+    });
+
+    group('a household left halfway', () {
+      /// The home screen's clean-up, for [uid] with [network].
+      Future<void> cleanUp(String uid, [FirebaseFirestore? network]) async {
+        final container = ProviderContainer(
+          overrides: [
+            currentFirebaseUserProvider.overrideWithValue(FakeUser(uid)),
+            notificationServiceProvider.overrideWithValue(NoReminders()),
+            householdServiceProvider.overrideWithValue(
+              HouseholdService.withFirestore(network ?? fs),
+            ),
+            householdRetryDelayProvider
+                .overrideWithValue(const Duration(milliseconds: 20)),
+            currentUserProfileProvider.overrideWith(
+              (ref) => fs.collection('users').doc(uid).snapshots().map(
+                    (doc) => UserProfile.fromJson({'uid': uid, ...doc.data()!}),
+                  ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(householdCleanupProvider, (_, __) {});
+        await settle();
+      }
+
+      Future<Object?> householdOf(String uid) async =>
+          (await fs.collection('users').doc(uid).get()).data()!['householdId'];
+
+      setUp(() async {
+        // The household no longer lists A, but A's profile still names it.
+        await household({a, b, 'uid-c'});
+        await fs.collection('households').doc('h').update({
+          'members': [b, 'uid-c'],
+        });
+        await cloud(a)
+            .doc('gym')
+            .set(sub('gym', owner: a, split: half(b)).toJson());
+      });
+
+      test('is left for good, with its splits', () async {
+        await signIn(a);
+        await cleanUp(a);
+        expect(await householdOf(a), isNull);
+        expect(await householdOf(b), 'h');
+        expect((await cloud(a).doc('gym').get()).data()!['splitWith'], isNull);
+        expect(subs.get('gym')!.splitWith, isNull);
+      });
+
+      test('is checked again when there was no connection', () async {
+        await signIn(a);
+        final network = Profiles(fs, onServerRead: 'unavailable');
+        await cleanUp(a, network);
+        expect(await householdOf(a), 'h');
+        expect(subs.get('gym')!.splitWith, hasLength(1));
+
+        network.onServerRead = null;
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        await settle();
+        expect(await householdOf(a), isNull);
+        expect(subs.get('gym')!.splitWith, isNull);
+      });
+
+      test('does not concern the others', () async {
+        await cloud(b).doc('pool').set(
+              sub('pool', owner: b, split: half('uid-c')).toJson(),
+            );
+        await signIn(b);
+        await cleanUp(b);
+        expect(await householdOf(b), 'h');
+        expect(subs.get('pool')!.splitWith, hasLength(1));
+      });
     });
 
     test('an outdated copy goes although the split changed long ago', () async {

@@ -1,0 +1,300 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:monthglass/services/household_service.dart';
+import 'package:monthglass/services/split_service.dart';
+import 'package:monthglass/services/sync_service.dart';
+
+import 'helpers/fakes.dart';
+
+const _ana = 'uid-ana';
+const _ben = 'uid-ben';
+const _cara = 'uid-cara';
+
+/// Joining, leaving and disbanding write to several documents. Whatever comes
+/// in between, nobody may end up half in a household.
+void main() {
+  late FakeFirebaseFirestore fs;
+
+  DocumentReference<Map<String, dynamic>> profile(String uid) =>
+      fs.collection('users').doc(uid);
+  DocumentReference<Map<String, dynamic>> flat() =>
+      fs.collection('households').doc('h');
+  DocumentReference<Map<String, dynamic>> invite([String code = 'ABC234']) =>
+      fs.collection('invites').doc(code);
+
+  Future<List<Object?>> members() async =>
+      ((await flat().get()).data()?['members'] as List?) ?? const [];
+  Future<Object?> householdOf(String uid) async =>
+      (await profile(uid).get()).data()?['householdId'];
+  Future<Object?> nameOf(String uid) async =>
+      ((await flat().get()).data()!['memberNames'] as Map?)?[uid];
+
+  setUp(() async {
+    fs = FakeFirebaseFirestore();
+    SyncService.debugFirestoreOverride = fs;
+    SplitService.debugFirestoreOverride = fs;
+    await flat().set({
+      'name': 'Flat',
+      'createdBy': _ana,
+      'members': [_ana, _ben],
+      'memberNames': {_ana: 'Ana', _ben: 'Ben'},
+      'inviteCode': 'ABC234',
+    });
+    await invite().set({
+      'householdId': 'h',
+      'createdBy': _ana,
+      'expiry': DateTime.now()
+          .add(const Duration(hours: 1))
+          .toUtc()
+          .toIso8601String(),
+    });
+    for (final (uid, name) in [(_ana, 'Ana'), (_ben, 'Ben')]) {
+      await profile(uid).set({
+        'displayName': name,
+        'email': '$uid@example.com',
+        'householdId': 'h',
+      });
+    }
+    await profile(_cara)
+        .set({'displayName': 'Cara', 'email': 'c.long.address@example.com'});
+  });
+
+  tearDown(() {
+    SyncService.debugFirestoreOverride = null;
+    SplitService.debugFirestoreOverride = null;
+  });
+
+  HouseholdService service([FirebaseFirestore? network]) =>
+      HouseholdService.withFirestore(network ?? fs);
+
+  final throwsFirebaseError = throwsA(isA<FirebaseException>());
+
+  group('joining', () {
+    test('gives the others the name from the profile', () async {
+      final joined = await service().joinHousehold(_cara, 'abc234');
+      expect(await members(), [_ana, _ben, _cara]);
+      expect(await householdOf(_cara), 'h');
+      expect(await nameOf(_cara), 'Cara');
+      expect(joined.memberNames[_cara], 'Cara');
+    });
+
+    test('is all or nothing, and can be tried again', () async {
+      final cut = Profiles(fs, onWrite: {_cara: 'unavailable'});
+      await expectLater(
+        service(cut).joinHousehold(_cara, 'ABC234'),
+        throwsFirebaseError,
+      );
+      expect(await members(), [_ana, _ben]);
+      await service().joinHousehold(_cara, 'ABC234');
+      expect(await householdOf(_cara), 'h');
+    });
+
+    test('completes one that was cut short', () async {
+      await flat().update({
+        'members': [_ana, _ben, _cara],
+      });
+      await service().joinHousehold(_cara, 'ABC234');
+      expect(await members(), [_ana, _ben, _cara]);
+      expect(await householdOf(_cara), 'h');
+    });
+
+    test('needs a valid code', () async {
+      Future<void> refused(String code, String why) => expectLater(
+            service().joinHousehold(_cara, code),
+            throwsA(
+              isA<Exception>()
+                  .having((e) => '$e', 'message', 'Exception: $why'),
+            ),
+          );
+      await refused('XXXXXX', 'Invalid invite code');
+      await flat().update({
+        'members': [_ana, _ben, 'c', 'd', 'e', 'f'],
+      });
+      await refused('ABC234', 'Household is full');
+      await invite().update({'expiry': '2026-01-01T00:00:00.000Z'});
+      await refused('ABC234', 'Invite code has expired');
+      expect(await householdOf(_cara), isNull);
+    });
+
+    test('waits for a profile that is still missing', () async {
+      await profile(_cara).delete();
+      final app = HouseholdService.withFirestore(
+        fs,
+        ensureProfile: (uid) => profile(uid).set({'displayName': 'New'}),
+      );
+      await app.joinHousehold(_cara, 'ABC234');
+      expect(await householdOf(_cara), 'h');
+      expect(await nameOf(_cara), 'New');
+    });
+
+    test('a new household has the name from the profile, too', () async {
+      final own = await service().createHousehold(_cara, 'Home');
+      expect(own.memberNames, {_cara: 'Cara'});
+    });
+  });
+
+  group('leaving', () {
+    test('takes both the membership and the household off', () async {
+      await service().leaveHousehold(_ben);
+      expect(await members(), [_ana]);
+      expect(await nameOf(_ben), isNull);
+      expect(await householdOf(_ben), isNull);
+    });
+
+    test('changes nothing without a connection', () async {
+      final offline = Profiles(fs, onServerRead: 'unavailable');
+      await expectLater(
+        service(offline).leaveHousehold(_ben),
+        throwsFirebaseError,
+      );
+      expect(await members(), [_ana, _ben]);
+      expect(await householdOf(_ben), 'h');
+    });
+
+    test('nor when that has not been noticed yet', () async {
+      final cut = Profiles(fs, onTransaction: 'unavailable');
+      await fs
+          .collection('users/$_ben/subscriptions')
+          .doc('gym')
+          .set({'ownerUid': _ana});
+      await expectLater(
+        service(cut).leaveHousehold(_ben),
+        throwsFirebaseError,
+      );
+      expect(await members(), [_ana, _ben]);
+      expect(await householdOf(_ben), 'h');
+      expect(
+        (await fs.collection('users/$_ben/subscriptions').get()).docs,
+        hasLength(1),
+      );
+    });
+
+    test('is all or nothing', () async {
+      final cut = Profiles(fs, onWrite: {_ben: 'unavailable'});
+      await expectLater(
+        service(cut).leaveHousehold(_ben),
+        throwsFirebaseError,
+      );
+      expect(await members(), [_ana, _ben]);
+    });
+
+    test('works for someone the household no longer lists', () async {
+      await flat().update({
+        'members': [_ana],
+      });
+      await service().leaveHousehold(_ben);
+      expect(await householdOf(_ben), isNull);
+      expect(await members(), [_ana]);
+    });
+  });
+
+  group('disbanding', () {
+    test('removes the household, its invite and everyone from it', () async {
+      await service().disbandHousehold(_ana);
+      expect((await flat().get()).exists, isFalse);
+      expect((await invite().get()).exists, isFalse);
+      expect(await householdOf(_ana), isNull);
+      expect(await householdOf(_ben), isNull);
+    });
+
+    test('changes nothing without a connection', () async {
+      final offline = Profiles(fs, onServerRead: 'unavailable');
+      await expectLater(
+        service(offline).disbandHousehold(_ana),
+        throwsFirebaseError,
+      );
+      expect(await householdOf(_ben), 'h');
+      expect((await flat().get()).exists, isTrue);
+    });
+
+    test('goes on when a member has left the household by now', () async {
+      // Their profile can only be changed while it names this household.
+      await profile(_ben).update({'householdId': FieldValue.delete()});
+      final rules = Profiles(fs, onWrite: {_ben: 'permission-denied'});
+      await service(rules).disbandHousehold(_ana);
+      expect((await flat().get()).exists, isFalse);
+      expect(await householdOf(_ana), isNull);
+    });
+
+    test('stops when the connection is lost', () async {
+      final cut = Profiles(fs, onWrite: {_ben: 'unavailable'});
+      await expectLater(
+        service(cut).disbandHousehold(_ana),
+        throwsFirebaseError,
+      );
+      expect((await flat().get()).exists, isTrue);
+      expect(await householdOf(_ana), 'h');
+    });
+  });
+
+  group('a new invite code', () {
+    test('replaces the old one', () async {
+      final code = await service().refreshInviteCode(_ana);
+      expect((await flat().get()).data()!['inviteCode'], code);
+      expect((await invite(code).get()).data()!['householdId'], 'h');
+      expect((await invite().get()).exists, isFalse);
+    });
+
+    test('is all or nothing', () async {
+      final cut = Profiles(fs, onHouseholdWrite: 'unavailable');
+      await expectLater(
+        service(cut).refreshInviteCode(_ana),
+        throwsFirebaseError,
+      );
+      expect((await invite().get()).exists, isTrue);
+    });
+  });
+
+  group('a household that is gone or no longer lists someone', () {
+    test('is taken off their profile', () async {
+      await flat().update({
+        'members': [_ana],
+      });
+      expect(await service().dropStaleMembership(_ben, 'h'), isTrue);
+      expect(await householdOf(_ben), isNull);
+
+      await flat().delete();
+      expect(await service().dropStaleMembership(_ana, 'h'), isTrue);
+      expect(await householdOf(_ana), isNull);
+    });
+
+    test('but not while they are in it, or in another one', () async {
+      expect(await service().dropStaleMembership(_ben, 'h'), isFalse);
+      expect(await householdOf(_ben), 'h');
+      expect(await service().dropStaleMembership(_ben, 'former'), isFalse);
+      expect(await householdOf(_ben), 'h');
+    });
+
+    test('and not without a connection', () async {
+      await flat().delete();
+      final offline = Profiles(fs, onServerRead: 'unavailable');
+      await expectLater(
+        () => service(offline).dropStaleMembership(_ben, 'h'),
+        throwsFirebaseError,
+      );
+      expect(await householdOf(_ben), 'h');
+    });
+  });
+
+  group("a member's own name", () {
+    test('is corrected again after leaving and coming back', () async {
+      final app = service();
+      await app.updateMemberName(_ben, 'h', 'Ben');
+      await flat().update({'memberNames.$_ben': 'ben.long.address'});
+      await app.updateMemberName(_ben, 'h', 'Ben');
+      expect(await nameOf(_ben), 'Ben');
+    });
+
+    test('is not sent over and over when it is refused', () async {
+      final refusing =
+          service(Profiles(fs, onHouseholdWrite: 'permission-denied'));
+      await expectLater(
+        refusing.updateMemberName(_ben, 'h', 'Benny'),
+        throwsFirebaseError,
+      );
+      await refusing.updateMemberName(_ben, 'h', 'Benny');
+      expect(await nameOf(_ben), 'Ben');
+    });
+  });
+}

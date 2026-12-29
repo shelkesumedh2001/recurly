@@ -119,6 +119,161 @@ class Hanging extends NoUploads {
       Completer<T>().future;
 }
 
+/// [_real], with trouble in people's profiles and in households. Each value
+/// is the code of the error: [onServerRead] for reads that must not come from
+/// the cache, [onTransaction] for all transactions, [onWrite] for changes to
+/// somebody's profile, by their uid, and [onHouseholdWrite] for changes to a
+/// household. A transaction with such a change fails as a whole.
+class Profiles extends NoUploads {
+  Profiles(
+    super.real, {
+    this.onServerRead,
+    this.onTransaction,
+    this.onWrite = const {},
+    this.onHouseholdWrite,
+  });
+
+  String? onServerRead;
+  String? onTransaction;
+  final Map<String, String> onWrite;
+  final String? onHouseholdWrite;
+
+  String? _writeError(DocumentReference<Object?> doc) =>
+      switch (doc.parent.path) {
+        'users' => onWrite[doc.id],
+        'households' => onHouseholdWrite,
+        _ => null,
+      };
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _TroubledCollection(this, _real.collection(path));
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async {
+    _check(onServerRead ?? onTransaction);
+    final transaction = _TroubledTransaction(this);
+    final result = await transactionHandler(transaction);
+    transaction._errors.forEach(_check);
+    for (final write in transaction._writes) {
+      await write();
+    }
+    return result;
+  }
+
+  static void _check(String? error) {
+    if (error != null) {
+      throw FirebaseException(plugin: 'cloud_firestore', code: error);
+    }
+  }
+}
+
+// ignore: subtype_of_sealed_class
+class _TroubledCollection extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _TroubledCollection(this._firestore, this._real);
+
+  final Profiles _firestore;
+  final CollectionReference<Map<String, dynamic>> _real;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) =>
+      _TroubledDoc(_firestore, _real.doc(path));
+}
+
+// ignore: subtype_of_sealed_class
+class _TroubledDoc extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  _TroubledDoc(this._firestore, this._real);
+
+  final Profiles _firestore;
+  final DocumentReference<Map<String, dynamic>> _real;
+
+  @override
+  String get id => _real.id;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _real.collection(path);
+
+  @override
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([
+    GetOptions? options,
+  ]) async {
+    if (options?.source == Source.server) {
+      Profiles._check(_firestore.onServerRead);
+    }
+    return _real.get(options);
+  }
+
+  @override
+  Future<void> update(Map<Object, Object?> data) async {
+    Profiles._check(_firestore._writeError(_real));
+    await _real.update(data);
+  }
+
+  @override
+  Future<void> delete() => _real.delete();
+
+  @override
+  Stream<DocumentSnapshot<Map<String, dynamic>>> snapshots({
+    bool includeMetadataChanges = false,
+    ListenSource source = ListenSource.defaultSource,
+  }) =>
+      _real.snapshots(includeMetadataChanges: includeMetadataChanges);
+}
+
+/// Collects its writes, as the real one does.
+class _TroubledTransaction extends Fake implements Transaction {
+  _TroubledTransaction(this._firestore);
+
+  final Profiles _firestore;
+  final _errors = <String?>[];
+  final _writes = <Future<void> Function()>[];
+
+  Transaction _add(
+    DocumentReference<Object?> doc,
+    Future<void> Function(DocumentReference<Map<String, dynamic>> real) write,
+  ) {
+    final real = (doc as _TroubledDoc)._real;
+    _errors.add(_firestore._writeError(real));
+    _writes.add(() => write(real));
+    return this;
+  }
+
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> documentReference,
+  ) =>
+      documentReference.get();
+
+  @override
+  Transaction set<T>(
+    DocumentReference<T> documentReference,
+    T data, [
+    SetOptions? options,
+  ]) =>
+      _add(
+        documentReference,
+        (real) => real.set(data! as Map<String, dynamic>, options),
+      );
+
+  @override
+  Transaction update(
+    DocumentReference<Object?> documentReference,
+    Map<String, dynamic> data,
+  ) =>
+      _add(documentReference, (real) => real.update(data));
+
+  @override
+  Transaction delete(DocumentReference<Object?> documentReference) =>
+      _add(documentReference, (real) => real.delete());
+}
+
 /// A box in memory: writing it takes no real time, so [settle] waits for it.
 Future<Box<T>> memoryBox<T>(String name) =>
     Hive.openBox<T>(name, bytes: Uint8List(0));
