@@ -625,6 +625,24 @@ void main() {
         expect(ledger.sharesAll(_member, setting: false), isTrue);
       });
 
+      test('does not outdo one for a new sub when a clock was ahead', () async {
+        await choose(phone, 50, shareAll: true);
+        for (final (chosen, shown) in [(false, true), (null, false)]) {
+          await tablet.open(fs);
+          await at(10, () async {
+            final sharing =
+                tablet.app.sharingOfNew(chosen: chosen, shown: shown);
+            await tablet.app.addSubscription(
+              sub('gym', shared: sharing.withAll, chosenAt: sharing.at),
+            );
+          });
+          expect(await isVisible(), isFalse);
+          await tablet.app.deleteSubscription('gym');
+          await settle();
+          await tablet.close();
+        }
+      });
+
       test('keeps the others\' subs when made without a connection', () async {
         final profiles = StreamController<UserProfile?>();
         addTearDown(profiles.close);

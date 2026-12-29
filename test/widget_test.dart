@@ -1198,6 +1198,56 @@ void main() {
     });
   });
 
+  testWidgets('a new subscription stays private if the form said so',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    late _AddedSubs subs;
+    final container = ProviderContainer(
+      overrides: [
+        authStateProvider.overrideWith((ref) => Stream.value(null)),
+        isInHouseholdProvider.overrideWithValue(true),
+        subscriptionProvider.overrideWith((ref) => subs = _AddedSubs(ref)),
+      ],
+    );
+    addTearDown(container.dispose);
+    Future<void> choose({required bool shareAll}) async {
+      // Only in memory: the choice arrives while the form is open.
+      final preferences = container.read(preferencesProvider.notifier);
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      preferences.state =
+          // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+          preferences.state.copyWith(householdShareAll: shareAll);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: AddSubscriptionSheet())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Only you can see it'), findsNothing);
+    // Chosen on another device while the form is open.
+    await choose(shareAll: false);
+    expect(find.text('Only you can see it'), findsOneWidget);
+    await choose(shareAll: true);
+    expect(find.text('Only you can see it'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Service Name'),
+      'Gym',
+    );
+    await tester.enterText(find.widgetWithText(TextFormField, 'Price'), '7.50');
+    await tester.tap(find.text('8'));
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(subs.added!.sharedWithAll, isFalse);
+  });
+
   testWidgets('template can be re-picked after dismissing the add sheet',
       (WidgetTester tester) async {
     // Regression: chip taps used to route through a global provider that

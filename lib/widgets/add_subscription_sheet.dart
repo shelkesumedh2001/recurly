@@ -113,11 +113,15 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   /// Null until the user touches the switch.
   bool? _shareChoice;
 
-  /// New subs follow the "what the household sees" choice.
+  /// What the switch says for a new sub the user doesn't touch it for: the
+  /// "what the household sees" choice. If another device changes that while the
+  /// form is open, it can become private but not visible.
+  late bool _visibleByDefault;
+
   bool get _householdVisible =>
       _shareChoice ??
       widget.subscription?.sharedWithAll ??
-      ref.read(preferencesProvider).householdShareAll;
+      _visibleByDefault;
 
   bool get _isSplit {
     final sub = widget.subscription;
@@ -130,6 +134,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   @override
   void initState() {
     super.initState();
+    _visibleByDefault = ref.read(preferencesProvider).householdShareAll;
     // Populate form if editing
     if (_isEditMode) {
       final sub = widget.subscription!;
@@ -226,6 +231,10 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(preferencesProvider.select((p) => p.householdShareAll),
+        (_, shareAll) {
+      if (!shareAll) setState(() => _visibleByDefault = false);
+    });
     final theme = Theme.of(context);
     final mediaQuery = MediaQuery.of(context);
 
@@ -996,7 +1005,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
       } else {
         final sharing = ref
             .read(subscriptionProvider.notifier)
-            .sharingOfNew(chosen: _shareChoice);
+            .sharingOfNew(chosen: _shareChoice, shown: _visibleByDefault);
         subscription = Subscription(
           id: const Uuid().v4(),
           name: _nameController.text.trim(),

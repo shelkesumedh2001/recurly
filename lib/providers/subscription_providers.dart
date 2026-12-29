@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -304,13 +303,16 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   ///
   /// Then it follows the choice made for those, with the time of that one. A
   /// later choice, made on a device this one hasn't heard from, counts for the
-  /// new sub, too. But the user is told if only they can see it, so that stays.
-  SharingChoice sharingOfNew({bool? chosen}) {
-    final withAll =
-        chosen ?? _ref.read(preferencesProvider).householdShareAll;
-    if (chosen != null || !withAll) return (withAll: withAll, at: clock.now());
+  /// new sub, too. But if the user was told that only they can see it ([shown]
+  /// is false), that stays.
+  SharingChoice sharingOfNew({bool? chosen, bool shown = true}) {
+    final withAll = chosen ??
+        (shown && _ref.read(preferencesProvider).householdShareAll);
     final uid = _ref.read(currentFirebaseUserProvider)?.uid;
     final forAll = uid == null ? null : AccountLedger().sharingChoice(uid);
+    if (chosen != null || !withAll) {
+      return (withAll: withAll, at: userTime(previous: forAll?.at));
+    }
     return (withAll: true, at: forAll?.at ?? neverChosen);
   }
 
