@@ -115,7 +115,7 @@ class _CardTile extends ConsumerWidget {
                     : '${charges.length} '
                         '${charges.length == 1 ? 'renewal' : 'renewals'}'
                         ' this statement · '
-                        '${currencyService.formatAmount(statementTotal, displayCurrency)}'
+                        '${statementTotal == null ? 'waiting for exchange rates' : currencyService.formatAmount(statementTotal, displayCurrency)}'
                         ' — due ${dateFormat.format(card.currentStatementDueDate)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.primary,

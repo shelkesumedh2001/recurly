@@ -295,6 +295,98 @@ void main() {
     });
   });
 
+  test('a card statement has no total while a rate is missing', () async {
+    await withClock(Clock.fixed(now), () async {
+      final card = await CreditCardService()
+          .addCard(name: 'Visa', cutoffDay: 28, dueDay: 5);
+      await DatabaseService().addSubscription(
+        sub('a', currency: 'INR', price: 1000, cardId: card.id),
+      );
+      Future<double?> total(Map<String, double> known) async {
+        final c = container(
+          withRates: ExchangeRateCache(
+            baseCurrency: 'USD',
+            rates: known,
+            lastUpdated: now,
+          ),
+        );
+        c.read(displayCurrencyProvider.notifier).setCurrency('USD');
+        await c.read(exchangeRatesProvider.future);
+        expect(c.read(cardStatementChargesProvider(card.id)), hasLength(1));
+        return c.read(cardStatementTotalProvider(card.id));
+      }
+
+      expect(await total({}), isNull);
+      expect(await total({'INR': 80}), 12.5);
+      await pumpEventQueue();
+    });
+  });
+
+  test('no forecast while an earlier price of this month needs a rate',
+      () async {
+    await withClock(Clock.fixed(now), () async {
+      await DatabaseService().addSubscription(
+        sub(
+          'a',
+          price: 12,
+          firstBill: DateTime(2026, 1, 2),
+          priceHistory: [
+            {
+              'price': 1000.0,
+              'currency': 'INR',
+              'date': DateTime(2026, 12, 10).toIso8601String(),
+            },
+          ],
+        ),
+      );
+      Future<BudgetForecast?> forecast(Map<String, double> known) async {
+        final c = container(
+          withRates: ExchangeRateCache(
+            baseCurrency: 'USD',
+            rates: known,
+            lastUpdated: now,
+          ),
+        );
+        await c.read(exchangeRatesProvider.future);
+        await c.read(budgetSettingsProvider.notifier).setOverallBudget(100);
+        return c.read(budgetForecastProvider);
+      }
+
+      expect(await forecast({}), isNull);
+      expect((await forecast({'INR': 80}))?.billedSoFar, 12.5);
+      await pumpEventQueue();
+    });
+  });
+
+  test('no forecast while an archived sub still needs a rate', () async {
+    await withClock(Clock.fixed(now), () async {
+      await DatabaseService().addSubscription(sub('a'));
+      await DatabaseService().addSubscription(
+        sub('b', currency: 'INR', price: 1000, firstBill: DateTime(2026, 12, 2))
+            .copyWith(isArchived: true, archivedAt: DateTime(2026, 12, 10)),
+      );
+      Future<ProviderContainer> start(ExchangeRateCache? known) async {
+        final c = ProviderContainer(
+          overrides: [
+            currentFirebaseUserProvider.overrideWithValue(null),
+            exchangeRatesProvider.overrideWith((ref) async => known),
+          ],
+        );
+        addTearDown(c.dispose);
+        await c.read(exchangeRatesProvider.future);
+        await c.read(budgetSettingsProvider.notifier).setOverallBudget(100);
+        return c;
+      }
+
+      expect((await start(null)).read(budgetForecastProvider), isNull);
+      expect(
+        (await start(rates)).read(budgetForecastProvider)?.projected,
+        22.5,
+      );
+      await pumpEventQueue();
+    });
+  });
+
   test('the forecast lists every bill of the next 30 days', () async {
     await withClock(Clock.fixed(now), () async {
       await DatabaseService().addSubscription(

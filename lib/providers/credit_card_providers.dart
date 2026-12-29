@@ -141,9 +141,10 @@ final cardStatementChargesProvider =
 });
 
 /// Converted total of the card's current statement, in the display currency.
-/// Full prices: the card is charged the whole bill of a split sub.
+/// Full prices: the card is charged the whole bill of a split sub. Null when
+/// an exchange rate is missing.
 final cardStatementTotalProvider =
-    Provider.autoDispose.family<double, String>((ref, cardId) {
+    Provider.autoDispose.family<double?, String>((ref, cardId) {
   final charges = ref.watch(cardStatementChargesProvider(cardId));
   final displayCurrency = ref.watch(displayCurrencyProvider);
   final rates = ref.watch(exchangeRatesProvider).value;
@@ -152,12 +153,14 @@ final cardStatementTotalProvider =
   double total = 0;
   for (final charge in charges) {
     final price = priceOn(charge.subscription, charge.date);
-    total += service.convert(
+    final converted = service.convertOrNull(
       amount: price.price,
       from: price.currency,
       to: displayCurrency,
       rates: rates,
     );
+    if (converted == null) return null;
+    total += converted;
   }
   return roundMoney(total);
 });

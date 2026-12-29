@@ -296,6 +296,7 @@ class BudgetForecast {
   double get projected => roundMoney(billedSoFar + upcoming);
 }
 
+/// Null without a budget, and while a bill of this month can't be converted.
 final budgetForecastProvider = Provider<BudgetForecast?>((ref) {
   final settings = ref.watch(_comparableBudgetProvider);
   if (!settings.hasBudget) return null;
@@ -307,19 +308,23 @@ final budgetForecastProvider = Provider<BudgetForecast?>((ref) {
   final shareOf = ref.watch(myShareOfProvider);
 
   ref.watch(todayProvider);
-  return BudgetForecast.forMonth(
+  var complete = true;
+  final forecast = BudgetForecast.forMonth(
     subscriptions: [...subscriptions, ...ref.watch(datedArchivedProvider)],
     today: clock.now(),
     // My share of each bill, like every other personal total, at the price
     // it had that day.
     convertedCharge: (sub, date) {
       final charge = priceOn(sub, date);
-      return service.convert(
+      final converted = service.convertOrNull(
         amount: charge.price * shareOf(sub),
         from: charge.currency,
         to: displayCurrency,
         rates: rates,
       );
+      if (converted == null) complete = false;
+      return converted ?? 0;
     },
   );
+  return complete ? forecast : null;
 });
