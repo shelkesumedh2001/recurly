@@ -63,13 +63,29 @@ abstract class MonthglassWidgetProvider(private val kind: WidgetKind) : HomeWidg
                 ?.filter { it.width > 0 && it.height > 0 }
                 ?.distinct()?.take(4)
                 ?.ifEmpty { null } ?: listOf(portrait)
-            return RemoteViews(sizes.associateWith { view(context, schedule, it, sizes.size) })
+            val drawn = drawnSizes(sizes)
+            return RemoteViews(drawn.associateWith { view(context, schedule, it, drawn.size) })
         }
         if (portrait == landscape) return view(context, schedule, portrait, 1)
         return RemoteViews(
             view(context, schedule, landscape, 2),
             view(context, schedule, portrait, 2),
         )
+    }
+
+    /**
+     * The sizes to draw for, of which Android shows the largest that fits.
+     *
+     * The launcher of OnePlus, OPPO and realme trims widgets of two rows or
+     * more to line up with the app icons beside them, but reports the full
+     * size: there a lower version is needed too.
+     */
+    private fun drawnSizes(reported: List<SizeF>): List<SizeF> {
+        if (Build.MANUFACTURER.lowercase() !in TRIMMING_MAKERS) return reported
+        return reported.flatMap {
+            if (it.height < TWO_ROWS) listOf(it)
+            else listOf(it, SizeF(it.width, it.height - ICON_LABEL))
+        }.distinct()
     }
 
     private fun view(
@@ -88,7 +104,7 @@ abstract class MonthglassWidgetProvider(private val kind: WidgetKind) : HomeWidg
 
         val scale = scaleFor(context, size, sizeCount * if (both) 2 else 1)
         fun painter(palette: WidgetSchedule.Palette) = WidgetPainter(
-            context, schedule, Calendar.getInstance(), palette, cornerRadius(context),
+            context, schedule, Calendar.getInstance(), palette,
         )
         fun icon(palette: WidgetSchedule.Palette) = Icon.createWithBitmap(
             painter(palette).paint(kind, size.width, size.height, scale),
@@ -96,9 +112,14 @@ abstract class MonthglassWidgetProvider(private val kind: WidgetKind) : HomeWidg
 
         return RemoteViews(context.packageName, R.layout.monthglass_widget).apply {
             if (both) {
+                setColorInt(
+                    R.id.widget_background, "setColorFilter", light.background, dark.background,
+                )
                 setIcon(R.id.widget_image, "setImageIcon", icon(light), icon(dark))
             } else {
-                setImageViewIcon(R.id.widget_image, icon(if (night) dark else light))
+                val palette = if (night) dark else light
+                setInt(R.id.widget_background, "setColorFilter", palette.background)
+                setImageViewIcon(R.id.widget_image, icon(palette))
             }
             setContentDescription(R.id.widget_image, painter(light).description())
             setOnClickPendingIntent(R.id.widget_image, openApp(context))
@@ -111,13 +132,6 @@ abstract class MonthglassWidgetProvider(private val kind: WidgetKind) : HomeWidg
         val allowed = metrics.widthPixels.toFloat() * metrics.heightPixels * 1.2f / bitmaps
         val wanted = size.width * size.height * metrics.density * metrics.density
         return metrics.density * min(1f, sqrt(allowed / wanted))
-    }
-
-    private fun cornerRadius(context: Context): Float {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 22f
-        val resources = context.resources
-        return resources.getDimension(android.R.dimen.system_app_widget_background_radius) /
-            resources.displayMetrics.density
     }
 
     /** Names the activity itself: launcher aliases change with the app icon. */
@@ -134,6 +148,14 @@ abstract class MonthglassWidgetProvider(private val kind: WidgetKind) : HomeWidg
     private fun Int.orElse(fallback: Int) = if (this > 0) this else fallback
 
     private companion object {
+        val TRIMMING_MAKERS = setOf("oneplus", "oppo", "realme")
+
+        /** In dp: more than any one-row widget, less than any of two. */
+        const val TWO_ROWS = 150f
+
+        /** In dp: what those launchers take off, plus a little. */
+        const val ICON_LABEL = 66f
+
         // Until the app has been opened once and sent its theme.
         val DEFAULT_LIGHT = WidgetSchedule.Palette(
             Color.parseColor("#FBF6EC"), Color.parseColor("#0B2625"),

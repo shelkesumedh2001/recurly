@@ -21,16 +21,15 @@ import kotlin.math.roundToInt
 enum class WidgetKind { HOURGLASS, NEXT_BILLS, MONTH }
 
 /**
- * Draws a widget at an exact size in dp. The hourglass fills with real
- * numbers and the month is a dense grid, neither of which the views allowed in
- * a widget can show.
+ * Draws a widget at an exact size in dp, except for the card behind it. The
+ * hourglass fills with real numbers and the month is a dense grid, neither of
+ * which the views allowed in a widget can show.
  */
 class WidgetPainter(
     private val context: Context,
     private val schedule: WidgetSchedule?,
     private val today: Calendar,
     private val palette: WidgetSchedule.Palette,
-    private val cornerRadius: Float,
 ) {
     private lateinit var canvas: Canvas
 
@@ -53,9 +52,6 @@ class WidgetPainter(
         )
         canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
-        fill.color = palette.background
-        canvas.drawRoundRect(0f, 0f, width, height, cornerRadius, cornerRadius, fill)
-
         when {
             day == null -> message(
                 width, height,
