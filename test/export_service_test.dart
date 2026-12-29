@@ -8,6 +8,7 @@ import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
 import 'package:monthglass/services/currency_service.dart';
 import 'package:monthglass/services/export_service.dart';
+import 'package:pdf/widgets.dart' show Document;
 
 void main() {
   /// Pages of a report with [count] subscriptions.
@@ -95,5 +96,42 @@ void main() {
       [for (var i = 0; i < 2; i++) bars[i] / full[i]],
       [closeTo(0.75, 0.001), closeTo(0.25, 0.001)],
     );
+  });
+
+  group('a report can be made', () {
+    Document report(Subscription sub, {String category = 'Other'}) =>
+        ExportService().buildPdfReport(
+          [sub],
+          totalMonthlySpend: sub.price,
+          categorySpend: {
+            UnifiedCategory.fromCustom(
+              CustomCategory(id: 'c', name: category, icon: '📦'),
+            ): sub.price,
+          },
+          categoryName: (_) => category,
+          displayCurrency: 'USD',
+          currencyService: CurrencyService(),
+        );
+    Subscription sub(double price) => Subscription(
+          id: 'a',
+          name: 'Gym',
+          price: price,
+          billingCycle: BillingCycle.monthly,
+          category: SubscriptionCategory.other,
+          firstBillDate: DateTime(2026),
+          createdAt: DateTime(2026),
+        );
+
+    test('with a very long category name', () async {
+      final document = report(sub(10), category: 'LongName ' * 300);
+      await document.save();
+      expect(document.document.pdfPageList.pages.length, lessThan(5));
+    });
+
+    test('with nothing but a free trial', () async {
+      final document = report(sub(0));
+      final bytes = await document.save();
+      expect(bytes, isNotEmpty);
+    });
   });
 }

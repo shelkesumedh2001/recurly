@@ -655,7 +655,8 @@ class ExportService {
     double total,
     String displayCurrency,
   ) {
-    if (categorySpend.isEmpty) return pw.SizedBox();
+    // Nothing to divide up with only free trials.
+    if (categorySpend.isEmpty || total <= 0) return pw.SizedBox();
 
     final sortedCategories = categorySpend.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -691,6 +692,7 @@ class ExportService {
                   width: 100,
                   child: pw.Text(
                     entry.key.name,
+                    maxLines: 4,
                     style: const pw.TextStyle(fontSize: 11),
                   ),
                 ),
@@ -910,11 +912,13 @@ class ExportService {
     ];
   }
 
+  // A row can't continue on the next page, so no text may fill a whole one.
   pw.Widget _buildTableCell(String text, {bool isHeader = false}) {
     return pw.Container(
       padding: const pw.EdgeInsets.all(8),
       child: pw.Text(
         text,
+        maxLines: 8,
         style: pw.TextStyle(
           fontSize: isHeader ? 10 : 9,
           fontWeight: isHeader ? pw.FontWeight.bold : pw.FontWeight.normal,
