@@ -1433,12 +1433,17 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              child: Text(
-                currencyInfo != null
-                    ? '${currencyInfo.flag} ${currencyInfo.code}'
-                    : _selectedCurrency!,
-                style: theme.textTheme.bodyLarge,
-                overflow: TextOverflow.ellipsis,
+              // Narrow phones have hardly any space here; a code cut to "U…"
+              // says nothing, a slightly smaller one does.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  currencyInfo != null
+                      ? '${currencyInfo.flag} ${currencyInfo.code}'
+                      : _selectedCurrency!,
+                  style: theme.textTheme.bodyLarge,
+                ),
               ),
             ),
             Icon(

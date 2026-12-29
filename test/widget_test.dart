@@ -296,11 +296,11 @@ void main() {
     // ahead" day would sit past the end of the built range.
     final now = DateTime(2026, 7, 2);
 
-    Future<void> openSheet(WidgetTester tester) async {
+    Future<void> openSheet(WidgetTester tester, {double width = 800}) async {
       // The form is taller than the default 800x600 surface, which parks
       // SAVE off-screen where taps silently miss. Widening past 640 buys
       // nothing — Material caps the sheet there.
-      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.physicalSize = Size(width, 3000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
@@ -330,6 +330,39 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('the currency can be read in full on a narrow phone',
+        (WidgetTester tester) async {
+      // The test font is far wider than a real one, so other rows overflow
+      // at this width. Only the currency is under test here.
+      final reportError = FlutterError.onError;
+      FlutterError.onError = (details) {
+        if (!details.exceptionAsString().contains('overflowed')) {
+          reportError?.call(details);
+        }
+      };
+      await openSheet(tester, width: 360);
+      FlutterError.onError = reportError;
+
+      final currency = find.textContaining('USD');
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: currency, matching: find.byType(RichText)),
+      );
+      expect(
+        paragraph.size.width,
+        greaterThanOrEqualTo(paragraph.getMaxIntrinsicWidth(double.infinity)),
+        reason: 'The code must shrink to fit, not get cut off',
+      );
+      // Painted in full too, and left of the arrow.
+      final arrow = find.descendant(
+        of: find.ancestor(of: currency, matching: find.byType(InputDecorator)),
+        matching: find.byIcon(Icons.arrow_drop_down),
+      );
+      expect(
+        tester.getRect(currency).right,
+        lessThanOrEqualTo(tester.getRect(arrow).left),
+      );
+    });
 
     testWidgets('starts empty rather than defaulting to a wrong date',
         (WidgetTester tester) async {
