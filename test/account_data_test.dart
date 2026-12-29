@@ -659,6 +659,56 @@ void main() {
       expect((await inbox().get()).data()!['accepted'], isTrue);
     });
 
+    group('two members answer at the same moment', () {
+      const c = 'uid-c';
+      Future<List<Object?>> answers() async => [
+            for (final e in ((await cloud(a).doc('gym').get())
+                    .data()!['splitWith'] as List?) ??
+                const <Object?>[])
+              (e as Map)['uid'] + (e['accepted'] == true ? ' yes' : ' ?'),
+          ];
+
+      setUp(() async {
+        await cloud(a).doc('gym').set(
+              sub(
+                'gym',
+                owner: a,
+                split: [
+                  ...half(c, accepted: false),
+                  ...half(b, accepted: false),
+                ],
+              ).toJson(),
+            );
+        await inbox().set(proposal().toJson());
+      });
+
+      test('both can accept', () async {
+        SplitService.debugFirestoreOverride = Outrun(
+          fs,
+          () => cloud(a).doc('gym').update({
+            'splitWith': [...half(c), ...half(b, accepted: false)],
+          }),
+        );
+        await SplitService().acceptSplit(partnerUid: b, proposal: proposal());
+        expect(await answers(), ['$c yes', '$b yes']);
+        expect((await inbox().get()).data()!['accepted'], isTrue);
+        expect((await cloud(b).doc('gym').get()).exists, isTrue);
+        expect(subs.get('gym')!.price, 50);
+      });
+
+      test('declining counts as well', () async {
+        SplitService.debugFirestoreOverride = Outrun(
+          fs,
+          () => cloud(a).doc('gym').update({
+            'splitWith': [...half(c), ...half(b, accepted: false)],
+          }),
+        );
+        await SplitService().rejectSplit(partnerUid: b, proposal: proposal());
+        expect(await answers(), ['$c yes']);
+        expect((await inbox().get()).exists, isFalse);
+      });
+    });
+
     test('a price changed since then has to be accepted again', () async {
       await cloud(a).doc('gym').set(
             sub('gym', owner: a, price: 300, split: half(b, accepted: false))

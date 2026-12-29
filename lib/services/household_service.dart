@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import '../models/household.dart';
+import '../utils/atomically.dart';
 import '../utils/constants.dart';
 import '../utils/subscription_merge.dart';
 import 'auth_service.dart';
@@ -37,7 +38,7 @@ class HouseholdService {
   /// transaction, as Firestore keeps other writes when there is no
   /// connection, and sends them whenever it is back.
   Future<T> _atomically<T>(TransactionHandler<T> change) =>
-      _timed(_firestore.runTransaction(change));
+      atomically(_firestore, change, limit: _opTimeout);
 
   DocumentReference<Map<String, dynamic>> _profile(String uid) =>
       _firestore.collection('users').doc(uid);

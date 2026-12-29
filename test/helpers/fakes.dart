@@ -274,6 +274,66 @@ class _TroubledTransaction extends Fake implements Transaction {
       _add(documentReference, (real) => real.delete());
 }
 
+/// [_real], where someone else is faster: [meanwhile] happens while the first
+/// transaction that writes is under way, and the rules then refuse its writes.
+class Outrun extends NoUploads {
+  Outrun(super.real, this.meanwhile);
+
+  final Future<void> Function() meanwhile;
+  var _happened = false;
+
+  @override
+  Future<T> runTransaction<T>(
+    TransactionHandler<T> transactionHandler, {
+    Duration timeout = const Duration(seconds: 30),
+    int maxAttempts = 5,
+  }) async {
+    if (_happened) return _real.runTransaction(transactionHandler);
+    final transaction = _DroppedTransaction();
+    final result = await transactionHandler(transaction);
+    if (!transaction.wrote) return result;
+    _happened = true;
+    await meanwhile();
+    throw FirebaseException(
+      plugin: 'cloud_firestore',
+      code: 'permission-denied',
+    );
+  }
+}
+
+class _DroppedTransaction extends Fake implements Transaction {
+  bool wrote = false;
+
+  Transaction _drop() {
+    wrote = true;
+    return this;
+  }
+
+  @override
+  Future<DocumentSnapshot<T>> get<T extends Object?>(
+    DocumentReference<T> documentReference,
+  ) =>
+      documentReference.get();
+
+  @override
+  Transaction set<T>(
+    DocumentReference<T> documentReference,
+    T data, [
+    SetOptions? options,
+  ]) =>
+      _drop();
+
+  @override
+  Transaction update(
+    DocumentReference<Object?> documentReference,
+    Map<String, dynamic> data,
+  ) =>
+      _drop();
+
+  @override
+  Transaction delete(DocumentReference<Object?> documentReference) => _drop();
+}
+
 /// A box in memory: writing it takes no real time, so [settle] waits for it.
 Future<Box<T>> memoryBox<T>(String name) =>
     Hive.openBox<T>(name, bytes: Uint8List(0));

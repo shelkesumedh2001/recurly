@@ -90,6 +90,38 @@ void main() {
       expect(await householdOf(_cara), 'h');
     });
 
+    test('works when someone else joins at the same moment', () async {
+      final network = Outrun(
+        fs,
+        () => flat().update({
+          'members': [_ana, _ben, 'uid-dan'],
+          'memberNames.uid-dan': 'Dan',
+        }),
+      );
+      final joined = await service(network).joinHousehold(_cara, 'ABC234');
+      expect(await members(), [_ana, _ben, 'uid-dan', _cara]);
+      expect(joined.members, [_ana, _ben, 'uid-dan', _cara]);
+      expect(await householdOf(_cara), 'h');
+    });
+
+    test('says so when someone else took the last place', () async {
+      final others = [_ana, _ben, 'c', 'd', 'e'];
+      await flat().update({'members': others});
+      final network = Outrun(
+        fs,
+        () => flat().update({
+          'members': [...others, 'f'],
+        }),
+      );
+      await expectLater(
+        service(network).joinHousehold(_cara, 'ABC234'),
+        throwsA(
+          isA<Exception>().having((e) => '$e', 'message', contains('is full')),
+        ),
+      );
+      expect(await householdOf(_cara), isNull);
+    });
+
     test('completes one that was cut short', () async {
       await flat().update({
         'members': [_ana, _ben, _cara],
@@ -139,6 +171,21 @@ void main() {
       await service().leaveHousehold(_ben);
       expect(await members(), [_ana]);
       expect(await nameOf(_ben), isNull);
+      expect(await householdOf(_ben), isNull);
+    });
+
+    test('works when someone else leaves at the same moment', () async {
+      await flat().update({
+        'members': [_ana, _ben, _cara],
+      });
+      final network = Outrun(
+        fs,
+        () => flat().update({
+          'members': [_ana, _ben],
+        }),
+      );
+      await service(network).leaveHousehold(_ben);
+      expect(await members(), [_ana]);
       expect(await householdOf(_ben), isNull);
     });
 

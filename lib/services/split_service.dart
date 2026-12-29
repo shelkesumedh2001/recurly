@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/split_proposal.dart';
 import '../models/subscription.dart';
+import '../utils/atomically.dart';
 import '../utils/split_copies.dart';
 import '../utils/subscription_merge.dart';
 import '../utils/sync_time.dart';
@@ -164,6 +165,11 @@ class SplitService {
       ..delete(user.collection('split_proposals').doc(subId));
   }
 
+  /// Change this member's entry in the owner's list. Others may do the same
+  /// right now, and the list is written as a whole.
+  Future<T> _answer<T>(TransactionHandler<T> change) =>
+      atomically(_firestore, change, limit: _opTimeout);
+
   /// Accept a split proposal, at the terms the member was shown.
   ///
   /// Everything is written together or not at all. Throws [SplitNotAccepted]
@@ -185,7 +191,7 @@ class SplitService {
     const ended = SplitNotAccepted('This split is no longer offered.');
     final ({Subscription? copy, SplitProposal? changed}) result;
     try {
-      result = await _timed(_firestore.runTransaction((tx) async {
+      result = await _answer((tx) async {
         final data = (await tx.get(ownerSubRef)).data();
         final sub = data == null ? null : Subscription.fromJson(data);
         final entries = sub?.splitWith ?? const <Map<String, dynamic>>[];
@@ -229,7 +235,7 @@ class SplitService {
           ..set(proposalRef, {'accepted': true}, SetOptions(merge: true))
           ..set(copyRef, copy.toJson());
         return (copy: copy, changed: null);
-      }),);
+      });
     } on FirebaseException catch (e) {
       // The owner's sub is gone, or not shared with me any more.
       if (e.code != 'permission-denied') rethrow;
@@ -295,13 +301,11 @@ class SplitService {
         users.doc(ownerUid).collection('subscriptions').doc(subId);
 
     try {
-      // One transaction: someone else may accept or decline right now, and
-      // the list is written as a whole.
-      await _timed(_firestore.runTransaction((tx) async {
+      await _answer((tx) async {
         final data = (await tx.get(ownerSubRef)).data();
         if (data != null) _takeOff(tx, ownerSubRef, data, partnerUid);
         tx.delete(proposalRef);
-      }),);
+      });
     } on FirebaseException catch (e) {
       if (e.code != 'permission-denied') rethrow;
       // The owner deleted the sub or stopped sharing it: nothing to leave.
