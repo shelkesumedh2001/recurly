@@ -59,7 +59,7 @@ class WidgetPainter(
                 else "Open Monthglass to refresh",
             )
             upcoming.isEmpty() && !day.hasBills ->
-                message(width, height, "Add a subscription to see it here")
+                message(width, height, NO_BILLS)
             kind == WidgetKind.HOURGLASS -> hourglassWidget(width, height)
             kind == WidgetKind.NEXT_BILLS -> nextBillsWidget(width, height)
             else -> monthWidget(width, height)
@@ -70,6 +70,7 @@ class WidgetPainter(
     /** What a screen reader says for the whole widget. */
     fun description(): String {
         val today = day ?: return "Monthglass"
+        if (upcoming.isEmpty() && !today.hasBills) return "Monthglass. $NO_BILLS"
         val next = upcoming.firstOrNull()
             ?.let { ". Next: ${it.name}, ${whenText(it)}, ${it.amount}" }
             .orEmpty()
@@ -439,6 +440,8 @@ class WidgetPainter(
     }
 
     private companion object {
+        const val NO_BILLS = "Add a subscription to see it here"
+
         val regular: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         val medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val bold: Typeface = Typeface.create("sans-serif", Typeface.BOLD)

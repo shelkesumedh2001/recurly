@@ -382,9 +382,11 @@ class NotificationSettingsScreen extends ConsumerWidget {
           width: 1,
         ),
       ),
-      child: ListTile(
-        enabled: enabled,
-        leading: Icon(
+      // One control with the switch, for a tap as well as for a screen reader.
+      child: SwitchListTile(
+        value: value,
+        onChanged: enabled ? onChanged : null,
+        secondary: Icon(
           icon,
           color: enabled
               ? theme.colorScheme.primary
@@ -402,10 +404,6 @@ class NotificationSettingsScreen extends ConsumerWidget {
           style: TextStyle(
             color: enabled ? null : theme.colorScheme.onSurface.withValues(alpha: 0.3),
           ),
-        ),
-        trailing: Switch(
-          value: value,
-          onChanged: enabled ? onChanged : null,
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),

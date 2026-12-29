@@ -171,6 +171,7 @@ class SubscriptionCard extends ConsumerWidget {
                             const SizedBox(width: 6),
                             Icon(
                               Icons.call_split,
+                              semanticLabel: 'Split',
                               size: 16,
                               color: theme.colorScheme.primary
                                   .withValues(alpha: 0.6),
