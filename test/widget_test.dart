@@ -14,10 +14,14 @@ import 'package:monthglass/main.dart';
 import 'package:monthglass/models/budget.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/models/sync_status.dart';
 import 'package:monthglass/providers/auth_providers.dart';
 import 'package:monthglass/providers/budget_providers.dart';
+import 'package:monthglass/providers/household_providers.dart';
 import 'package:monthglass/providers/preferences_providers.dart';
+import 'package:monthglass/providers/subscription_providers.dart';
 import 'package:monthglass/providers/sync_providers.dart';
+import 'package:monthglass/screens/home_screen.dart';
 import 'package:monthglass/screens/main_navigation.dart';
 import 'package:monthglass/screens/onboarding_screen.dart';
 import 'package:monthglass/services/budget_service.dart';
@@ -262,6 +266,70 @@ void main() {
         tester.getTopLeft(find.byType(FloatingActionButton)).dy,
       ),
     );
+  });
+
+  testWidgets("the others' subscriptions follow the chosen order, too",
+      (WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(700, 2000);
+    addTearDown(tester.view.reset);
+    Subscription theirs(String name, {required int day, double price = 5}) =>
+        Subscription(
+          id: name,
+          name: name,
+          price: price,
+          billingCycle: BillingCycle.yearly,
+          firstBillDate: DateTime(clock.now().year + 1, 1, day),
+          category: SubscriptionCategory.other,
+          createdAt: DateTime(2026),
+          ownerUid: 'uid-sam',
+        );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith((ref) => Stream.value(null)),
+          isInHouseholdProvider.overrideWithValue(true),
+          spendViewModeProvider
+              .overrideWith((ref) => SpendViewMode.householdTotal),
+          partnerSubscriptionsProvider.overrideWith(
+            (ref) => Stream.value([
+              theirs('Movies', day: 20, price: 9),
+              theirs('books', day: 10),
+              theirs('Gym', day: 15, price: 40),
+            ]),
+          ),
+        ],
+        child: const MaterialApp(home: HomeScreen()),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    List<String> listed() {
+      final names = ['Movies', 'books', 'Gym'];
+      double top(String name) => tester.getTopLeft(find.text(name)).dy;
+      return names..sort((a, b) => top(a).compareTo(top(b)));
+    }
+
+    final prefs = ProviderScope.containerOf(
+      tester.element(find.byType(HomeScreen)),
+    ).read(preferencesProvider.notifier);
+    Future<void> sortBy(HomeSortMode mode) async {
+      await tester.runAsync(() => prefs.setHomeSortModeIndex(mode.index));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    addTearDown(
+      () => tester.runAsync(
+        () => prefs.setHomeSortModeIndex(HomeSortMode.date.index),
+      ),
+    );
+    expect(listed(), ['books', 'Gym', 'Movies']);
+    await sortBy(HomeSortMode.price);
+    expect(listed(), ['Gym', 'Movies', 'books']);
+    await sortBy(HomeSortMode.name);
+    expect(listed(), ['books', 'Gym', 'Movies']);
   });
 
   testWidgets('the budget heading lines up with the card below it',

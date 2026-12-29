@@ -138,35 +138,8 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   /// Order [subs] by the active Home sort mode, so refreshes (remote
   /// changes, add/edit/delete) keep the user's chosen order instead of
   /// falling back to Hive box order.
-  List<Subscription> _applySortMode(List<Subscription> subs) {
-    switch (_ref.read(homeSortModeProvider)) {
-      case HomeSortMode.date:
-        subs.sort((a, b) => a.nextBillDate.compareTo(b.nextBillDate));
-      case HomeSortMode.price:
-        final cost = _monthlyInDisplayCurrency();
-        subs.sort((a, b) => cost(b).compareTo(cost(a)));
-      case HomeSortMode.name:
-        subs.sort(
-          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-        );
-    }
-    return subs;
-  }
-
-  /// Monthly cost in the display currency: price sort must compare like
-  /// with like — "₹44.84 weekly" (~$2/mo) ranked above "€47.58 every 10
-  /// days" (~$162/mo) when raw numbers were compared.
-  double Function(Subscription) _monthlyInDisplayCurrency() {
-    final service = _ref.read(currencyServiceProvider);
-    final displayCurrency = _ref.read(displayCurrencyProvider);
-    final rates = _ref.read(exchangeRatesProvider).value;
-    return (sub) => service.convert(
-          amount: sub.monthlyEquivalent,
-          from: sub.currency,
-          to: displayCurrency,
-          rates: rates,
-        );
-  }
+  List<Subscription> _applySortMode(List<Subscription> subs) =>
+      subs..sort(_ref.read(homeSortOrderProvider));
 
   /// Push to sync if enabled (fire-and-forget to avoid blocking UI offline)
   void _syncPush(Subscription subscription) {
@@ -433,33 +406,10 @@ class SubscriptionNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
     }
   }
 
-  /// Sort subscriptions by different criteria
-  void sortByDate() {
+  /// Apply a sort mode that was just chosen.
+  void resort() {
     final current = state.value;
-    if (current != null) {
-      final sorted = List<Subscription>.from(current)
-        ..sort((a, b) => a.nextBillDate.compareTo(b.nextBillDate));
-      state = AsyncValue.data(sorted);
-    }
-  }
-
-  void sortByPrice() {
-    final current = state.value;
-    if (current != null) {
-      final cost = _monthlyInDisplayCurrency();
-      final sorted = List<Subscription>.from(current)
-        ..sort((a, b) => cost(b).compareTo(cost(a)));
-      state = AsyncValue.data(sorted);
-    }
-  }
-
-  void sortByName() {
-    final current = state.value;
-    if (current != null) {
-      final sorted = List<Subscription>.from(current)
-        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      state = AsyncValue.data(sorted);
-    }
+    if (current != null) state = AsyncValue.data(_applySortMode([...current]));
   }
 }
 
@@ -544,6 +494,30 @@ enum HomeSortMode { date, price, name }
 final homeSortModeProvider = Provider<HomeSortMode>((ref) {
   final index = ref.watch(preferencesProvider).homeSortModeIndex;
   return HomeSortMode.values[index.clamp(0, HomeSortMode.values.length - 1)];
+});
+
+/// The order that [homeSortModeProvider] stands for.
+final homeSortOrderProvider = Provider<Comparator<Subscription>>((ref) {
+  switch (ref.watch(homeSortModeProvider)) {
+    case HomeSortMode.date:
+      return (a, b) => a.nextBillDate.compareTo(b.nextBillDate);
+    case HomeSortMode.price:
+      // Monthly cost in the display currency: compare like with like —
+      // "₹44.84 weekly" (~$2/mo) ranked above "€47.58 every 10 days"
+      // (~$162/mo) when raw numbers were compared.
+      final service = ref.watch(currencyServiceProvider);
+      final displayCurrency = ref.watch(displayCurrencyProvider);
+      final rates = ref.watch(exchangeRatesProvider).value;
+      double cost(Subscription sub) => service.convert(
+            amount: sub.monthlyEquivalent,
+            from: sub.currency,
+            to: displayCurrency,
+            rates: rates,
+          );
+      return (a, b) => cost(b).compareTo(cost(a));
+    case HomeSortMode.name:
+      return (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  }
 });
 
 /// Provider for filtered subscriptions based on search query

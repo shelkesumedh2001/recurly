@@ -248,7 +248,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (showsHousehold)
         for (final sub in household.others)
           if (sub.name.toLowerCase().contains(searchQuery)) sub,
-    ];
+    ]..sort(ref.watch(homeSortOrderProvider));
     final ownIds = {for (final sub in household.own) sub.id};
 
     return Scaffold(
@@ -822,16 +822,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final current = ref.read(homeSortModeProvider);
 
     void applySort(HomeSortMode mode) {
-      final notifier = ref.read(subscriptionProvider.notifier);
-      switch (mode) {
-        case HomeSortMode.date:
-          notifier.sortByDate();
-        case HomeSortMode.price:
-          notifier.sortByPrice();
-        case HomeSortMode.name:
-          notifier.sortByName();
-      }
       ref.read(preferencesProvider.notifier).setHomeSortModeIndex(mode.index);
+      ref.read(subscriptionProvider.notifier).resort();
     }
 
     showAppSheet(
