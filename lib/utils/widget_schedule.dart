@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/subscription.dart';
 import '../theme/theme_presets.dart';
 import 'billing_cycle.dart';
-import 'money.dart';
+import 'money_sum.dart';
 import 'spend_history.dart';
 
 /// Everything the home-screen widgets need for the next [_daysAhead] days.
@@ -12,12 +12,16 @@ import 'spend_history.dart';
 /// instead of today's numbers: "in 2 days" and "left this month" stay right
 /// without the app being opened. All money is formatted here; the Android side
 /// only picks the entry for the current date.
+///
+/// [convert] leaves an amount without an exchange rate in its own currency, so
+/// the totals can be in more than one.
 Map<String, dynamic> buildWidgetSchedule({
   required List<Subscription> subscriptions,
   required DateTime now,
-  required ConvertToDisplay convert,
+  required String currency,
+  required Money Function(double amount, String from) convert,
   required double Function(Subscription sub) shareOf,
-  required String Function(double amount) format,
+  required String Function(double amount, String currency) format,
   required String Function(Subscription sub) iconOf,
   required WidgetPalette light,
   required WidgetPalette dark,
@@ -41,40 +45,48 @@ Map<String, dynamic> buildWidgetSchedule({
         _Bill(
           sub: sub,
           date: date,
-          amount: convert(charge.price * shareOf(sub), charge.currency),
+          money: convert(charge.price * shareOf(sub), charge.currency),
         ),
       );
     }
   }
   bills.sort((a, b) {
     final byDate = a.date.compareTo(b.date);
-    return byDate != 0 ? byDate : b.amount.compareTo(a.amount);
+    return byDate != 0 ? byDate : b.money.amount.compareTo(a.money.amount);
   });
 
   final days = <Map<String, dynamic>>[];
   for (var i = 0; i <= _daysAhead; i++) {
     final day = DateTime(today.year, today.month, today.day + i);
-    var paid = 0.0;
-    var left = 0.0;
+    final paid = MoneySum();
+    final left = MoneySum();
+    final total = MoneySum();
+    var billed = 0;
+    var unpaid = 0;
     for (final bill in bills) {
       if (bill.date.year != day.year || bill.date.month != day.month) continue;
       // A bill due today still counts as left.
-      if (bill.date.isBefore(day)) {
-        paid += bill.amount;
-      } else {
-        left += bill.amount;
+      final isPaid = bill.date.isBefore(day);
+      (isPaid ? paid : left).add(bill.money);
+      total.add(bill.money);
+      if (bill.money.amount > 0) {
+        billed++;
+        if (!isPaid) unpaid++;
       }
     }
-    paid = roundMoney(paid);
-    left = roundMoney(left);
-    final total = roundMoney(paid + left);
+    final totals = total.amounts;
     days.add({
       'date': _isoDay(day),
-      'left': format(left),
-      'paid': format(paid),
-      'total': format(total),
-      'hasBills': total > 0,
-      'level': total > 0 ? left / total : 0.0,
+      'left': left.format(format, currency: currency),
+      'paid': paid.format(format, currency: currency),
+      'total': total.format(format, currency: currency),
+      'hasBills': totals.isNotEmpty,
+      'level': switch (totals.length) {
+        0 => 0.0,
+        1 => (left.amounts[totals.keys.single] ?? 0) / totals.values.single,
+        // Amounts in different currencies can't be compared; bills can.
+        _ => unpaid / billed,
+      },
     });
   }
 
@@ -86,7 +98,7 @@ Map<String, dynamic> buildWidgetSchedule({
         {
           'date': _isoDay(bill.date),
           'name': bill.sub.name,
-          'amount': format(roundMoney(bill.amount)),
+          'amount': format(bill.money.amount, bill.money.currency),
           'logo': bill.sub.logoUrl ?? '',
           'icon': iconOf(bill.sub),
         },
@@ -113,11 +125,11 @@ String _isoDay(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
     '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 class _Bill {
-  _Bill({required this.sub, required this.date, required this.amount});
+  _Bill({required this.sub, required this.date, required this.money});
 
   final Subscription sub;
   final DateTime date;
-  final double amount;
+  final Money money;
 }
 
 /// The widget colours for one app theme.

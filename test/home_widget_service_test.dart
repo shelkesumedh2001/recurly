@@ -11,6 +11,7 @@ import 'package:monthglass/services/currency_service.dart';
 import 'package:monthglass/services/database_service.dart';
 import 'package:monthglass/services/home_widget_service.dart';
 import 'package:monthglass/theme/theme_presets.dart';
+import 'package:monthglass/utils/money_sum.dart';
 import 'package:monthglass/utils/widget_schedule.dart';
 
 Subscription _sub(
@@ -43,15 +44,19 @@ Map<String, dynamic> _schedule(
   List<Subscription> subs,
   DateTime now, {
   double share = 1,
+  Money Function(double amount, String from)? convert,
 }) =>
     withClock(
       Clock.fixed(now),
       () => buildWidgetSchedule(
         subscriptions: subs,
         now: now,
-        convert: (amount, _) => amount,
+        currency: 'USD',
+        convert: convert ?? (amount, _) => (amount: amount, currency: 'USD'),
         shareOf: (_) => share,
-        format: (amount) => amount.toStringAsFixed(2),
+        format: (amount, currency) => currency == 'USD'
+            ? amount.toStringAsFixed(2)
+            : '$currency ${amount.toStringAsFixed(2)}',
         iconOf: (_) => '*',
         light: WidgetPalette.of(ThemePresets.light),
         dark: WidgetPalette.of(ThemePresets.darkWarm),
@@ -75,6 +80,34 @@ void main() {
   final spotify = _sub('Spotify', 12, DateTime(2026, 1, 2));
   final netflix = _sub('Netflix', 16, DateTime(2026, 1, 16));
   final gym = _sub('Gym', 40, DateTime(2026, 1, 19));
+
+  group('without an exchange rate', () {
+    Money keep(double amount, String from) => (amount: amount, currency: from);
+    final hotstar = _sub('Hotstar', 1000, DateTime(2026, 1, 20))
+      ..currency = 'INR';
+
+    test('amounts keep their own currency', () {
+      final s = _schedule(
+        [spotify, netflix, hotstar],
+        DateTime(2026, 12, 14),
+        convert: keep,
+      );
+      final today = _day(s, '2026-12-14');
+      expect(today['paid'], '12.00');
+      expect(today['left'], '16.00 + INR 1000.00');
+      expect(today['total'], '28.00 + INR 1000.00');
+      // Two of the three bills.
+      expect(today['level'], closeTo(2 / 3, 1e-9));
+      expect(_bills(s), contains('2026-12-20 Hotstar INR 1000.00'));
+    });
+
+    test('the level is exact when all bills share a currency', () {
+      final s = _schedule([hotstar], DateTime(2026, 12, 14), convert: keep);
+      expect(_day(s, '2026-12-14')['level'], 1);
+      expect(_day(s, '2026-12-21')['level'], 0);
+      expect(_day(s, '2026-12-21')['left'], '0.00');
+    });
+  });
 
   test('splits the month into paid and left, for each coming day', () {
     final s = _schedule([spotify, netflix, gym], DateTime(2026, 12, 14, 18));

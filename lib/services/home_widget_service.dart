@@ -73,13 +73,14 @@ class HomeWidgetService {
         now: clock.now(),
         // My share of split subs, like Home and Analytics.
         shareOf: (sub) => myShareFraction(sub, uid),
-        convert: (amount, from) => currencyService.convert(
+        currency: currency,
+        convert: (amount, from) => currencyService.convertOrKeep(
           amount: amount,
           from: from,
           to: currency,
           rates: rates,
         ),
-        format: (amount) => currencyService.formatAmount(amount, currency),
+        format: currencyService.formatAmount,
         iconOf: _iconOf,
         light: palette(Brightness.light),
         dark: palette(Brightness.dark),

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../models/exchange_rate.dart';
 import '../utils/constants.dart';
 import '../utils/money.dart';
+import '../utils/money_sum.dart';
 
 /// Service for currency conversion and exchange rate management
 class CurrencyService {
@@ -146,6 +147,21 @@ class CurrencyService {
     if (fromRate == null || toRate == null) return null;
 
     return amount / fromRate * toRate;
+  }
+
+  /// [amount] in [to], or as it is, in its own currency, when there is no
+  /// rate for it.
+  Money convertOrKeep({
+    required double amount,
+    required String from,
+    required String to,
+    ExchangeRateCache? rates,
+  }) {
+    final converted =
+        convertOrNull(amount: amount, from: from, to: to, rates: rates);
+    return converted == null
+        ? (amount: amount, currency: from)
+        : (amount: converted, currency: to);
   }
 
   /// Format amount with currency symbol (see [formatMoney]).
