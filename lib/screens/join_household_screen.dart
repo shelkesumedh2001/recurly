@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/auth_providers.dart';
+import '../providers/household_providers.dart';
 import '../providers/preferences_providers.dart';
-import '../services/household_service.dart';
 import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
+import '../utils/error_text.dart';
 import '../widgets/household_sharing_dialog.dart';
 
 class JoinHouseholdScreen extends ConsumerStatefulWidget {
@@ -138,9 +139,12 @@ class _JoinHouseholdScreenState extends ConsumerState<JoinHouseholdScreen> {
 
     setState(() => _isLoading = true);
     try {
+      final households = ref.read(householdServiceProvider);
+      // First: offline, every subscription below would wait for its timeout.
+      await households.ensureOnline(user.uid);
       await applyHouseholdSharing(ref, shareAll: shareAll);
       if (!shareAll) await SyncService().confirmOnlySplitsVisible(user.uid);
-      final household = await HouseholdService().joinHousehold(
+      final household = await households.joinHousehold(
         user.uid,
         _codeController.text.trim(),
       );
@@ -161,7 +165,7 @@ class _JoinHouseholdScreenState extends ConsumerState<JoinHouseholdScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            content: Text(errorText(e)),
             behavior: SnackBarBehavior.floating,
             backgroundColor: Theme.of(context).colorScheme.error,
           ),

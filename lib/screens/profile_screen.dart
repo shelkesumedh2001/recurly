@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/auth_providers.dart';
 import '../services/auth_service.dart';
 import '../utils/adaptive.dart';
+import '../utils/error_text.dart';
 import '../widgets/app_toast.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -275,7 +276,7 @@ class ProfileScreen extends ConsumerWidget {
                   ? (e.message ??
                       'For security, sign in again and retry deleting your '
                           'account.')
-                  : 'Failed to delete account: $e';
+                  : 'Failed to delete account. ${errorText(e)}';
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(message),

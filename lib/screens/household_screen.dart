@@ -4,9 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/auth_providers.dart';
 import '../providers/household_providers.dart';
 import '../providers/preferences_providers.dart';
-import '../services/household_service.dart';
 import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
+import '../utils/error_text.dart';
 import '../widgets/household_sharing_dialog.dart';
 import '../widgets/invite_code_card.dart';
 import 'join_household_screen.dart';
@@ -390,8 +390,11 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     try {
       final user = ref.read(currentFirebaseUserProvider);
       if (user == null) return;
+      final households = ref.read(householdServiceProvider);
+      // First: offline, every subscription below would wait for its timeout.
+      await households.ensureOnline(user.uid);
       await applyHouseholdSharing(ref, shareAll: shareAll);
-      final household = await HouseholdService().createHousehold(user.uid, name);
+      final household = await households.createHousehold(user.uid, name);
 
       // Start listening for partner subscriptions immediately
       await SyncService().initializeHouseholdSync(user.uid, household.id);
@@ -408,7 +411,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Failed: $e'),
+            content: Text(errorText(e)),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -461,11 +464,13 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     try {
       final user = ref.read(currentFirebaseUserProvider);
       if (user == null) return;
-      await HouseholdService().renameHousehold(user.uid, householdId, trimmed);
+      await ref
+          .read(householdServiceProvider)
+          .renameHousehold(user.uid, householdId, trimmed);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to rename: $e')),
+          SnackBar(content: Text(errorText(e))),
         );
       }
     }
@@ -527,7 +532,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     try {
       final user = ref.read(currentFirebaseUserProvider);
       if (user == null) return;
-      await HouseholdService().refreshInviteCode(user.uid);
+      await ref.read(householdServiceProvider).refreshInviteCode(user.uid);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -539,7 +544,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e')),
+          SnackBar(content: Text(errorText(e))),
         );
       }
     }
@@ -567,7 +572,9 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
               try {
                 final user = ref.read(currentFirebaseUserProvider);
                 if (user != null) {
-                  await HouseholdService().disbandHousehold(user.uid);
+                  await ref
+                      .read(householdServiceProvider)
+                      .disbandHousehold(user.uid);
                   SyncService().disposeHouseholdSync();
                   // Clear local Hive splitWith data
                   await _clearLocalSplitData();
@@ -576,7 +583,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                 // Screen context, not the popped dialog's.
                 if (mounted) {
                   ScaffoldMessenger.of(this.context).showSnackBar(
-                    SnackBar(content: Text('Failed: $e')),
+                    SnackBar(content: Text(errorText(e))),
                   );
                 }
               } finally {
@@ -621,7 +628,9 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
               try {
                 final user = ref.read(currentFirebaseUserProvider);
                 if (user != null) {
-                  await HouseholdService().leaveHousehold(user.uid);
+                  await ref
+                      .read(householdServiceProvider)
+                      .leaveHousehold(user.uid);
                   SyncService().disposeHouseholdSync();
                   // Clear local Hive splitWith data
                   await _clearLocalSplitData();
@@ -630,7 +639,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                 // Screen context, not the popped dialog's.
                 if (mounted) {
                   ScaffoldMessenger.of(this.context).showSnackBar(
-                    SnackBar(content: Text('Failed: $e')),
+                    SnackBar(content: Text(errorText(e))),
                   );
                 }
               } finally {
