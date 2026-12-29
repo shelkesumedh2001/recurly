@@ -125,8 +125,12 @@ Future<void> _maybeShow(
 }
 
 /// One whose time has just passed may still be in the list.
-bool _anyToCome(List<Reminder> reminders) =>
-    reminders.any((reminder) => reminder.fireAt.isAfter(clock.now()));
+List<Reminder> _toCome(List<Reminder> reminders) => [
+      for (final reminder in reminders)
+        if (reminder.fireAt.isAfter(clock.now())) reminder,
+    ];
+
+bool _anyToCome(List<Reminder> reminders) => _toCome(reminders).isNotEmpty;
 
 /// The card in [cards] whose payment is due next, to ask about after a restore.
 CreditCardInfo? soonestDue(List<CreditCardInfo> cards) {
@@ -188,7 +192,8 @@ PrimerDecision primerDecision(
 /// for [subscription], from the same rules that schedule them.
 @visibleForTesting
 String leadDescriptionFor(AppPreferences prefs, Subscription subscription) {
-  final reminders = NotificationService.remindersFor(subscription, prefs);
+  final reminders =
+      _toCome(NotificationService.remindersFor(subscription, prefs));
   if (reminders.isEmpty) return 'before it bills';
   final first = reminders.first;
   // Too late for the coming bill: don't promise a reminder for it.
@@ -199,7 +204,7 @@ String leadDescriptionFor(AppPreferences prefs, Subscription subscription) {
 /// [leadDescriptionFor] a card payment.
 @visibleForTesting
 String cardLeadDescriptionFor(AppPreferences prefs, CreditCardInfo card) {
-  final reminders = NotificationService.cardReminders(card, prefs);
+  final reminders = _toCome(NotificationService.cardReminders(card, prefs));
   if (reminders.isEmpty) return 'before it is due';
   final first = reminders.first;
   return _leadText(

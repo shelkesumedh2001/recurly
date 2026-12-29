@@ -221,14 +221,15 @@ class NotificationService {
     return result;
   }
 
-  /// How late Android may deliver a reminder, as they aren't exact alarms.
+  /// How far past midnight a reminder is still waited for.
   static const Duration _deliveryDelay = Duration(minutes: 30);
 
   /// Whether a reminder for [fireAt] is still to come, or due but possibly
-  /// not delivered yet. The latter keep their id, so that opening the app at
-  /// that moment doesn't replace them with a later one.
+  /// not delivered yet. They aren't exact alarms, and to save battery Android
+  /// may hold one back for hours; what it says is true all day. These keep
+  /// their id, so that opening the app doesn't cancel them.
   static bool _mayStillArrive(DateTime fireAt) =>
-      fireAt.add(_deliveryDelay).isAfter(clock.now());
+      _isToday(fireAt) || fireAt.add(_deliveryDelay).isAfter(clock.now());
 
   static List<Reminder> _upcoming(List<Reminder> reminders) {
     return reminders.where((r) => _mayStillArrive(r.fireAt)).toList()

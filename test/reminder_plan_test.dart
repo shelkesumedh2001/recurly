@@ -43,6 +43,13 @@ void main() {
         () => NotificationService.remindersFor(s, prefs),
       );
 
+  /// Without those that are due already and are only kept.
+  List<Reminder> toCome(Subscription s, AppPreferences prefs, DateTime now) =>
+      [
+        for (final reminder in plan(s, prefs, now))
+          if (reminder.fireAt.isAfter(now)) reminder,
+      ];
+
   test('three bills ahead, at the chosen time, each id once', () {
     final reminders = plan(sub(), all, DateTime(2026, 12, 1, 12));
     expect(reminders.length, 12);
@@ -53,13 +60,29 @@ void main() {
     expect(reminders.last.title, 'Gym renews today');
   });
 
-  test("today's reminder stays until it has fired", () {
+  test("today's reminder stays all day, as Android may deliver it late", () {
     bool hasToday(DateTime now) => plan(sub(), all, now)
         .any((r) => r.fireAt == DateTime(2026, 12, 14, 9));
     expect(hasToday(DateTime(2026, 12, 14, 8, 50)), isTrue);
-    // Android may still be about to deliver it.
     expect(hasToday(DateTime(2026, 12, 14, 9, 10)), isTrue);
-    expect(hasToday(DateTime(2026, 12, 14, 9, 40)), isFalse);
+    expect(hasToday(DateTime(2026, 12, 14, 9, 40)), isTrue);
+    expect(hasToday(DateTime(2026, 12, 14, 23)), isTrue);
+    expect(hasToday(DateTime(2026, 12, 15, 0, 10)), isFalse);
+
+    bool hasDayBefore(DateTime now) => plan(sub(), all, now)
+        .any((r) => r.fireAt == DateTime(2026, 12, 13, 9));
+    expect(hasDayBefore(DateTime(2026, 12, 13, 15)), isTrue);
+    expect(hasDayBefore(DateTime(2026, 12, 14, 0, 10)), isFalse);
+  });
+
+  test('one due just before midnight stays a little into the next day', () {
+    final late = all.copyWith(
+      notificationTime: const TimeOfDayPreference(hour: 23, minute: 50),
+    );
+    bool hasDayBefore(DateTime now) => plan(sub(), late, now)
+        .any((r) => r.fireAt == DateTime(2026, 12, 13, 23, 50));
+    expect(hasDayBefore(DateTime(2026, 12, 14, 0, 10)), isTrue);
+    expect(hasDayBefore(DateTime(2026, 12, 14, 0, 30)), isFalse);
   });
 
   test('a reminder about to arrive shares its id with no other', () {
@@ -85,7 +108,7 @@ void main() {
   test('a bill every day still gets its reminders a week ahead', () {
     final daily = sub(firstBill: DateTime(2026, 12))
         .copyWith(billingCycle: BillingCycle.custom, customDays: 1);
-    final reminders = plan(
+    final reminders = toCome(
       daily,
       AppPreferences(
         reminder7DaysEnabled: true,
@@ -127,7 +150,8 @@ void main() {
       reminder3DaysEnabled: false,
     );
     expect(
-      plan(daily, weekBefore, DateTime(2026, 12, 14, 12)).map((r) => r.fireAt),
+      toCome(daily, weekBefore, DateTime(2026, 12, 14, 12))
+          .map((r) => r.fireAt),
       [
         DateTime(2026, 12, 15, 9),
         DateTime(2026, 12, 16, 9),
@@ -140,8 +164,8 @@ void main() {
       'the renewal-day one', () {
     final now = DateTime(2026, 12, 14, 20);
     final late = sub(trialEnd: DateTime(2026, 12, 15), createdAt: now);
-    expect(plan(late, all, now).first.title, 'Gym renews today');
-    expect(plan(late, all, now).first.fireAt, DateTime(2026, 12, 15, 9));
+    expect(toCome(late, all, now).first.title, 'Gym renews today');
+    expect(toCome(late, all, now).first.fireAt, DateTime(2026, 12, 15, 9));
 
     final inTime = sub(
       trialEnd: DateTime(2026, 12, 15),

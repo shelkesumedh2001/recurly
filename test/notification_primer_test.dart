@@ -140,6 +140,11 @@ void main() {
             () => cardLeadDescriptionFor(prefs, card('Amex', 5)),
           );
       expect(lead(DateTime(2026, 11)), '3 days before');
+      // This morning's comes no more.
+      expect(
+        lead(DateTime(2026, 11, 2, 15)),
+        '3 days before each payment after that',
+      );
       // Too late for all of them on the day itself, in the evening.
       expect(lead(DateTime(2026, 11, 5, 23)), endsWith('before'));
     });
@@ -250,6 +255,9 @@ void main() {
       expect(lead(prefs, DateTime(2026, 7, 10)), '7 days before');
       // The 7-day one is past, the 3-day one isn't.
       expect(lead(prefs, DateTime(2026, 7, 17)), '3 days before');
+      // Nor does it count on its own day, once its time is over.
+      expect(lead(prefs, DateTime(2026, 7, 15, 8)), '7 days before');
+      expect(lead(prefs, DateTime(2026, 7, 15, 15)), '3 days before');
     });
 
     test('matches the shipped default (3 days)', () {
