@@ -638,10 +638,19 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
     );
   }
 
+  /// One more try to get exchange rates before amounts are written down.
+  Future<void> _waitForRates() async {
+    if (!ref.read(conversionUnavailableProvider)) return;
+    ref.invalidate(exchangeRatesProvider);
+    await ref.read(exchangeRatesProvider.future);
+  }
+
   Future<void> _exportCsv() async {
     setState(() => _isExporting = true);
 
     try {
+      await _waitForRates();
+      if (!mounted) return;
       final subscriptions = ref.read(subscriptionProvider).value ?? [];
       final displayCurrency = ref.read(displayCurrencyProvider);
       final currencyService = ref.read(currencyServiceProvider);
@@ -677,6 +686,8 @@ class _AnalyticsScreenState extends ConsumerState<AnalyticsScreen>
     setState(() => _isExporting = true);
 
     try {
+      await _waitForRates();
+      if (!mounted) return;
       final subscriptions = ref.read(subscriptionProvider).value ?? [];
       final totalMonthly = ref.read(convertedTotalSpendProvider);
       final displayCurrency = ref.read(displayCurrencyProvider);

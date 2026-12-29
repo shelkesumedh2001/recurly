@@ -44,6 +44,105 @@ void main() {
     return report.document.pdfPageList.pages.length;
   }
 
+  /// What [report] draws, as PDF commands.
+  Future<String> drawing(Document report) async {
+    final contents = RegExp(
+      r'/FlateDecode[^>]*>>stream\n(.*?)\nendstream',
+      dotAll: true,
+    ).allMatches(latin1.decode(await report.save()));
+    return [
+      for (final content in contents)
+        latin1.decode(zlib.decode(latin1.encode(content[1]!))),
+    ].join('\n');
+  }
+
+  Subscription sub(String name, double price, String currency) => Subscription(
+        id: name,
+        name: name,
+        price: price,
+        currency: currency,
+        billingCycle: BillingCycle.monthly,
+        category: SubscriptionCategory.entertainment,
+        firstBillDate: DateTime(2026, 1, 5),
+        createdAt: DateTime(2026),
+      );
+
+  group('without an exchange rate', () {
+    final subs = [sub('Netflix', 20, 'USD'), sub('Hotstar', 1000, 'INR')];
+
+    test('a CSV gives amounts and totals in their own currency', () {
+      final rows = ExportService().csvRows(
+        subs,
+        displayCurrency: 'USD',
+        currencyService: CurrencyService(),
+      );
+      expect(rows[1][4], '20.00');
+      expect(rows[2][4], '1,000.00 INR');
+      expect(
+        rows.firstWhere((r) => r.isNotEmpty && r[0] == 'Total Monthly Spend'),
+        ['Total Monthly Spend', r'$20.00 + 1,000.00 INR'],
+      );
+      expect(
+        rows.firstWhere((r) => r.isNotEmpty && r[0] == 'Total Yearly Spend'),
+        ['Total Yearly Spend', r'$240.00 + 12,000.00 INR'],
+      );
+    });
+
+    test('a report never adds them up', () async {
+      final text = await drawing(
+        ExportService().buildPdfReport(
+          subs,
+          totalMonthlySpend: 1020,
+          categorySpend: {
+            UnifiedCategory.fromEnum(SubscriptionCategory.entertainment): 1020,
+          },
+          displayCurrency: 'USD',
+          currencyService: CurrencyService(),
+        ),
+      );
+      expect(text, isNot(contains('1,020')));
+      expect(text, contains('1,000.00'));
+      expect(text, contains('INR'));
+      expect(text, contains('converted'));
+    });
+  });
+
+  group('a name the PDF fonts have no letters for', () {
+    test('is drawn as a picture', () async {
+      final drawn = await ExportService().drawUnsupported(
+        names: ['日本語', 'Netflix', 'Café', 'हॉटस्टार'],
+        categories: ['🎬 Films', 'Music'],
+      );
+      expect(
+        drawn.keys.map((key) => key.$1),
+        ['日本語', 'हॉटस्टार', '🎬 Films'],
+      );
+      final report = ExportService().buildPdfReport(
+        [sub('日本語', 10, 'USD')],
+        totalMonthlySpend: 10,
+        categorySpend: const {},
+        displayCurrency: 'USD',
+        currencyService: CurrencyService(),
+        drawn: drawn,
+      );
+      expect(latin1.decode(await report.save()), contains('/Image'));
+    });
+
+    test('stays within a few lines however long it is', () async {
+      final drawn = await ExportService()
+          .drawUnsupported(names: ['日本語 ' * 300], categories: const []);
+      final report = ExportService().buildPdfReport(
+        [sub('日本語 ' * 300, 10, 'USD')],
+        totalMonthlySpend: 10,
+        categorySpend: const {},
+        displayCurrency: 'USD',
+        currencyService: CurrencyService(),
+        drawn: drawn,
+      );
+      expect(report.document.pdfPageList.pages.length, lessThanOrEqualTo(2));
+    });
+  });
+
   test('a report has room for a short list of subscriptions', () {
     expect(pages(3), lessThanOrEqualTo(2));
   });
@@ -71,19 +170,12 @@ void main() {
       displayCurrency: 'USD',
       currencyService: CurrencyService(),
     );
-    final contents = RegExp(
-      r'/FlateDecode[^>]*>>stream\n(.*?)\nendstream',
-      dotAll: true,
-    ).allMatches(latin1.decode(await report.save()));
-    final drawing = [
-      for (final content in contents)
-        latin1.decode(zlib.decode(latin1.encode(content[1]!))),
-    ].join('\n');
+    final page = await drawing(report);
 
     /// How wide the rounded shapes in [color] are.
     List<double> widths(String color) => [
           for (final shape
-              in RegExp('cm ([0-9. mlc]+) $color rg f').allMatches(drawing))
+              in RegExp('cm ([0-9. mlc]+) $color rg f').allMatches(page))
             RegExp(r'([\d.]+) [\d.]+ l')
                 .allMatches(shape[1]!)
                 .map((m) => double.parse(m[1]!))

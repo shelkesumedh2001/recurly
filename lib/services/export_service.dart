@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:csv/csv.dart';
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ import '../models/enums.dart';
 import '../models/exchange_rate.dart';
 import '../models/subscription.dart';
 import '../utils/money.dart';
+import '../utils/money_sum.dart';
 import '../utils/payment_methods.dart';
 import '../utils/price_change.dart';
 import 'credit_card_service.dart';
@@ -75,6 +77,11 @@ class ExportService {
     return formatMoney(amount, symbol);
   }
 
+  /// [amount] with the code of its currency, for one that stays unconverted
+  /// among converted ones: many currencies are written with a \$.
+  String _withCode(double amount, String currency) =>
+      '${formatMoney(amount, '', currencyCode: currency)} $currency';
+
   /// Export subscriptions to CSV and share
   Future<void> exportToCsv(
     List<Subscription> subscriptions, {
@@ -85,7 +92,7 @@ class ExportService {
     String Function(Subscription sub)? categoryName,
   }) async {
     try {
-      final csvData = _generateCsvData(
+      final csvData = csvRows(
         subscriptions,
         displayCurrency: displayCurrency,
         currencyService: currencyService,
@@ -125,8 +132,17 @@ class ExportService {
     String Function(Subscription sub)? categoryName,
   }) async {
     try {
+      final nameOf = categoryName ?? (Subscription s) => s.category.displayName;
+      final drawn = await drawUnsupported(
+        names: subscriptions.map((s) => s.name),
+        categories: [
+          ...subscriptions.map(nameOf),
+          ...categorySpend.keys.map((c) => c.name),
+        ],
+      );
       final pdf = buildPdfReport(
         subscriptions,
+        drawn: drawn,
         totalMonthlySpend: totalMonthlySpend,
         categorySpend: categorySpend,
         displayCurrency: displayCurrency,
@@ -153,6 +169,73 @@ class ExportService {
     }
   }
 
+  /// Room for a name and for a category in the narrowest of the tables.
+  static const double _nameWidth = 130;
+  static const double _categoryWidth = 90;
+
+  /// Pictures of the texts the fonts of a PDF have no letters for, such as
+  /// names in Japanese or Hindi or with an emoji, drawn with the phone's own
+  /// fonts. Embedding fonts for every script would make the app far bigger.
+  @visibleForTesting
+  Future<DrawnTexts> drawUnsupported({
+    required Iterable<String> names,
+    required Iterable<String> categories,
+  }) async =>
+      {
+        for (final (texts, width) in [
+          (names.toSet(), _nameWidth),
+          (categories.toSet(), _categoryWidth),
+        ])
+          for (final text in texts)
+            if (text.runes.any((rune) => rune > 0xff))
+              (text, width): await _draw(text, width),
+      };
+
+  Future<pw.Widget> _draw(String text, double width) async {
+    // Pixels per point, sharp enough for print.
+    const scale = 4.0;
+    final builder = ui.ParagraphBuilder(
+      ui.ParagraphStyle(
+        textAlign: ui.TextAlign.left,
+        textDirection: Bidi.detectRtlDirectionality(text)
+            ? ui.TextDirection.rtl
+            : ui.TextDirection.ltr,
+        maxLines: 4,
+        ellipsis: '…',
+      ),
+    )
+      ..pushStyle(
+        ui.TextStyle(color: const ui.Color(0xFF000000), fontSize: 9 * scale),
+      )
+      ..addText(text);
+    final paragraph = builder.build()
+      ..layout(ui.ParagraphConstraints(width: width * scale));
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawParagraph(paragraph, ui.Offset.zero);
+    final picture = recorder.endRecording();
+    final w = paragraph.longestLine.ceil().clamp(1, (width * scale).ceil());
+    final h = paragraph.height.ceil().clamp(1, 1000);
+    final image = await picture.toImage(w, h);
+    try {
+      final pixels = await image.toByteData(
+        format: ui.ImageByteFormat.rawStraightRgba,
+      );
+      return pw.Image(
+        pw.RawImage(
+          bytes: pixels!.buffer.asUint8List(),
+          width: w,
+          height: h,
+        ),
+        width: w / scale,
+        height: h / scale,
+      );
+    } finally {
+      image.dispose();
+      picture.dispose();
+      paragraph.dispose();
+    }
+  }
+
   /// The report itself, as many pages as it takes.
   @visibleForTesting
   pw.Document buildPdfReport(
@@ -164,6 +247,7 @@ class ExportService {
     ExchangeRateCache? exchangeRates,
     double Function(Subscription sub)? shareOf,
     String Function(Subscription sub)? categoryName,
+    DrawnTexts drawn = const {},
   }) {
     final pdf = pw.Document();
 
@@ -177,6 +261,21 @@ class ExportService {
         );
     final sortedSubs = List<Subscription>.from(subscriptions)
       ..sort((a, b) => cost(b).compareTo(cost(a)));
+
+    final monthly = MoneySum();
+    for (final sub in subscriptions) {
+      monthly.add(
+        currencyService.convertOrKeep(
+          amount: sub.monthlyEquivalent * (shareOf?.call(sub) ?? 1),
+          from: sub.currency,
+          to: displayCurrency,
+          rates: exchangeRates,
+        ),
+      );
+    }
+    // Without an exchange rate there is no total to divide up or compare.
+    final converted =
+        monthly.amounts.keys.every((currency) => currency == displayCurrency);
 
     // Calculate additional analytics
     final upcomingRenewals = _getUpcomingRenewals(subscriptions, 30);
@@ -194,16 +293,32 @@ class ExportService {
         margin: const pw.EdgeInsets.all(40),
         build: (context) => [
           // Header
-          _buildPdfHeader(totalMonthlySpend, subscriptions.length, displayCurrency),
+          _buildPdfHeader(
+            converted
+                ? _formatPdfAmount(totalMonthlySpend, displayCurrency)
+                : monthly.format(_withCode, currency: displayCurrency),
+            subscriptions.length,
+          ),
           pw.SizedBox(height: 24),
+          if (!converted) ...[
+            pw.Text(
+              'Some prices could not be converted to $displayCurrency because '
+              'their exchange rates were not available. They are shown in '
+              'their own currency.',
+              style: const pw.TextStyle(fontSize: 10),
+            ),
+            pw.SizedBox(height: 24),
+          ],
 
           // Key metrics
-          _buildPdfKeyMetrics(totalMonthlySpend, subscriptions.length, avgCost, displayCurrency),
-          pw.SizedBox(height: 24),
+          if (converted) ...[
+            _buildPdfKeyMetrics(totalMonthlySpend, subscriptions.length, avgCost, displayCurrency),
+            pw.SizedBox(height: 24),
+          ],
 
           // Upcoming renewals (next 30 days)
           if (upcomingRenewals.isNotEmpty) ...[
-            _buildPdfUpcomingRenewals(upcomingRenewals, displayCurrency, currencyService, exchangeRates),
+            _buildPdfUpcomingRenewals(upcomingRenewals, displayCurrency, currencyService, exchangeRates, drawn),
             pw.SizedBox(height: 24),
           ],
 
@@ -216,15 +331,18 @@ class ExportService {
             subscriptions,
             currencyService,
             exchangeRates,
+            drawn,
           ),
 
           // Category breakdown
-          _buildPdfCategoryBreakdown(categorySpend, totalMonthlySpend, displayCurrency),
-          pw.SizedBox(height: 24),
+          if (converted) ...[
+            _buildPdfCategoryBreakdown(categorySpend, totalMonthlySpend, displayCurrency, drawn),
+            pw.SizedBox(height: 24),
+          ],
 
           // All subscriptions table
           ..._buildPdfSubscriptionsTable(
-            sortedSubs, displayCurrency, currencyService, exchangeRates,
+            sortedSubs, displayCurrency, currencyService, exchangeRates, drawn,
             categoryName: categoryName,
           ),
         ],
@@ -275,32 +393,24 @@ class ExportService {
 
     for (final sub in subscriptions) {
       // What I pay, in the display currency
-      final convertedMonthly = currencyService.convert(
+      final monthly = currencyService.convertOrKeep(
         amount: sub.monthlyEquivalent * (shareOf?.call(sub) ?? 1),
         from: sub.currency,
         to: displayCurrency,
         rates: exchangeRates,
       );
 
-      final existing = breakdown[sub.billingCycle];
-      if (existing != null) {
-        breakdown[sub.billingCycle] = _BillingStats(
-          count: existing.count + 1,
-          totalMonthly: existing.totalMonthly + convertedMonthly,
-        );
-      } else {
-        breakdown[sub.billingCycle] = _BillingStats(
-          count: 1,
-          totalMonthly: convertedMonthly,
-        );
-      }
+      breakdown.putIfAbsent(sub.billingCycle, _BillingStats.new)
+        ..count += 1
+        ..totalMonthly.add(monthly);
     }
 
     return breakdown;
   }
 
   /// Generate CSV data rows
-  List<List<dynamic>> _generateCsvData(
+  @visibleForTesting
+  List<List<dynamic>> csvRows(
     List<Subscription> subscriptions, {
     required String displayCurrency,
     required CurrencyService currencyService,
@@ -311,6 +421,10 @@ class ExportService {
     final nameOf = categoryName ?? (Subscription s) => s.category.displayName;
     final List<List<dynamic>> rows = [];
     final symbol = CurrencyInfo.getSymbol(displayCurrency);
+    String inTotal(double amount, String currency) =>
+        currency == displayCurrency
+            ? formatMoney(amount, symbol)
+            : _withCode(amount, currency);
 
     // Header row
     rows.add([
@@ -333,17 +447,17 @@ class ExportService {
       'Price History',
     ]);
 
-    double totalMonthly = 0;
+    final totalMonthly = MoneySum();
 
     // Data rows
     for (final sub in subscriptions) {
-      final convertedMonthly = currencyService.convert(
+      final monthly = currencyService.convertOrKeep(
         amount: sub.monthlyEquivalent * (shareOf?.call(sub) ?? 1),
         from: sub.currency,
         to: displayCurrency,
         rates: exchangeRates,
       );
-      totalMonthly += convertedMonthly;
+      totalMonthly.add(monthly);
 
       // Format price history as "100@2025-01-15; 150@2025-06-01"
       String priceHistoryStr = '';
@@ -363,7 +477,11 @@ class ExportService {
         roundCents(sub.currentPrice).toStringAsFixed(2),
         sub.currency,
         sub.billingCycle.displayName,
-        roundCents(convertedMonthly).toStringAsFixed(2),
+        // Without an exchange rate, with its currency: not to be added up.
+        if (monthly.currency == displayCurrency)
+          roundCents(monthly.amount).toStringAsFixed(2)
+        else
+          _withCode(monthly.amount, monthly.currency),
         nameOf(sub),
         DateFormat('yyyy-MM-dd').format(sub.nextBillDate),
         sub.daysUntilRenewal,
@@ -390,18 +508,21 @@ class ExportService {
         'Total Monthly Spend',
         // Same rounding as Analytics: round the monthly total, then x12,
         // so the yearly figure matches the app to the cent.
-        formatMoney(totalMonthly, symbol),
+        totalMonthly.format(inTotal, currency: displayCurrency),
       ])
       ..add([
         'Total Yearly Spend',
-        formatMoney(roundMoney(roundMoney(totalMonthly) * 12), symbol),
+        totalMonthly.format(
+          (amount, currency) => inTotal(roundMoney(amount * 12), currency),
+          currency: displayCurrency,
+        ),
     ]);
 
     return rows;
   }
 
   /// Build PDF header
-  pw.Widget _buildPdfHeader(double totalMonthlySpend, int count, String displayCurrency) {
+  pw.Widget _buildPdfHeader(String monthlySpend, int count) {
     return pw.Container(
       padding: const pw.EdgeInsets.all(20),
       decoration: pw.BoxDecoration(
@@ -435,12 +556,19 @@ class ExportService {
           pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
-              pw.Text(
-                _formatPdfAmount(totalMonthlySpend, displayCurrency),
-                style: pw.TextStyle(
-                  fontSize: 28,
-                  fontWeight: pw.FontWeight.bold,
-                  color: PdfColor.fromHex('#E74C3C'),
+              // Amounts in several currencies can be long.
+              pw.ConstrainedBox(
+                constraints: const pw.BoxConstraints(maxWidth: 225),
+                child: pw.FittedBox(
+                  fit: pw.BoxFit.scaleDown,
+                  child: pw.Text(
+                    monthlySpend,
+                    style: pw.TextStyle(
+                      fontSize: 28,
+                      fontWeight: pw.FontWeight.bold,
+                      color: PdfColor.fromHex('#E74C3C'),
+                    ),
+                  ),
                 ),
               ),
               pw.Text(
@@ -509,6 +637,7 @@ class ExportService {
     String displayCurrency,
     CurrencyService currencyService,
     ExchangeRateCache? exchangeRates,
+    DrawnTexts drawn,
   ) {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -553,7 +682,7 @@ class ExportService {
               final daysText = days == 0 ? 'Today' : days == 1 ? 'Tomorrow' : '$days days';
 
               // Convert to display currency
-              final convertedPrice = currencyService.convert(
+              final price = currencyService.convertOrKeep(
                 amount: sub.chargePerRenewal,
                 from: sub.currency,
                 to: displayCurrency,
@@ -562,8 +691,12 @@ class ExportService {
 
               return pw.TableRow(
                 children: [
-                  _buildTableCell(sub.name),
-                  _buildTableCell(_formatPdfAmount(convertedPrice, displayCurrency)),
+                  _buildTableCell(sub.name, drawn: drawn[(sub.name, _nameWidth)]),
+                  _buildTableCell(
+                  price.currency == displayCurrency
+                      ? _formatPdfAmount(price.amount, displayCurrency)
+                      : _withCode(price.amount, price.currency),
+                ),
                   _buildTableCell(daysText),
                 ],
               );
@@ -610,8 +743,8 @@ class ExportService {
           ],
         ),
         pw.SizedBox(height: 12),
-        pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.start,
+        pw.Wrap(
+          runSpacing: 8,
           children: sortedEntries.map((entry) {
             return pw.Container(
               margin: const pw.EdgeInsets.only(right: 16),
@@ -634,7 +767,12 @@ class ExportService {
                     style: const pw.TextStyle(fontSize: 10),
                   ),
                   pw.Text(
-                    '${_formatPdfAmount(entry.value.totalMonthly, displayCurrency)}/mo',
+                    '${entry.value.totalMonthly.format(
+                      (amount, currency) => currency == displayCurrency
+                          ? _formatPdfAmount(amount, currency)
+                          : _withCode(amount, currency),
+                      currency: displayCurrency,
+                    )}/mo',
                     style: const pw.TextStyle(
                       fontSize: 9,
                       color: PdfColors.grey600,
@@ -654,6 +792,7 @@ class ExportService {
     Map<UnifiedCategory, double> categorySpend,
     double total,
     String displayCurrency,
+    DrawnTexts drawn,
   ) {
     // Nothing to divide up with only free trials.
     if (categorySpend.isEmpty || total <= 0) return pw.SizedBox();
@@ -690,11 +829,12 @@ class ExportService {
               children: [
                 pw.SizedBox(
                   width: 100,
-                  child: pw.Text(
-                    entry.key.name,
-                    maxLines: 4,
-                    style: const pw.TextStyle(fontSize: 11),
-                  ),
+                  child: drawn[(entry.key.name, _categoryWidth)] ??
+                      pw.Text(
+                        entry.key.name,
+                        maxLines: 4,
+                        style: const pw.TextStyle(fontSize: 11),
+                      ),
                 ),
                 pw.Expanded(
                   child: pw.LayoutBuilder(
@@ -748,9 +888,12 @@ class ExportService {
     List<Subscription> subscriptions,
     String displayCurrency,
     CurrencyService currencyService,
-    ExchangeRateCache? exchangeRates, {
+    ExchangeRateCache? exchangeRates,
+    DrawnTexts drawn, {
     String Function(Subscription sub)? categoryName,
   }) {
+    final categoryOf =
+        categoryName ?? (Subscription s) => s.category.displayName;
     return [
       _tableStart(),
       pw.Row(
@@ -794,7 +937,7 @@ class ExportService {
           ),
           ...subscriptions.map((sub) {
             // Convert to display currency
-            final convertedPrice = currencyService.convert(
+            final price = currencyService.convertOrKeep(
               amount: sub.currentPrice,
               from: sub.currency,
               to: displayCurrency,
@@ -803,11 +946,16 @@ class ExportService {
 
             return pw.TableRow(
               children: [
-                _buildTableCell(sub.name),
-                _buildTableCell(_formatPdfAmount(convertedPrice, displayCurrency)),
+                _buildTableCell(sub.name, drawn: drawn[(sub.name, _nameWidth)]),
+                _buildTableCell(
+                  price.currency == displayCurrency
+                      ? _formatPdfAmount(price.amount, displayCurrency)
+                      : _withCode(price.amount, price.currency),
+                ),
                 _buildTableCell(sub.billingCycle.displayName),
                 _buildTableCell(
-                  categoryName?.call(sub) ?? sub.category.displayName,
+                  categoryOf(sub),
+                  drawn: drawn[(categoryOf(sub), _categoryWidth)],
                 ),
                 _buildTableCell(DateFormat.MMMd().format(sub.nextBillDate)),
               ],
@@ -823,6 +971,7 @@ class ExportService {
     List<Subscription> subscriptions,
     CurrencyService currencyService,
     ExchangeRateCache? exchangeRates,
+    DrawnTexts drawn,
   ) {
     final subsWithChanges = subscriptions.where((s) => s.hasPriceHistory).toList();
     if (subsWithChanges.isEmpty) return [];
@@ -886,7 +1035,7 @@ class ExportService {
 
             return pw.TableRow(
               children: [
-                _buildTableCell(sub.name),
+                _buildTableCell(sub.name, drawn: drawn[(sub.name, _nameWidth)]),
                 _buildTableCell(
                   _formatPdfAmount(
                     oldPrice,
@@ -913,10 +1062,15 @@ class ExportService {
   }
 
   // A row can't continue on the next page, so no text may fill a whole one.
-  pw.Widget _buildTableCell(String text, {bool isHeader = false}) {
+  pw.Widget _buildTableCell(
+    String text, {
+    bool isHeader = false,
+    pw.Widget? drawn,
+  }) {
     return pw.Container(
       padding: const pw.EdgeInsets.all(8),
-      child: pw.Text(
+      alignment: drawn == null ? null : pw.Alignment.topLeft,
+      child: drawn ?? pw.Text(
         text,
         maxLines: 8,
         style: pw.TextStyle(
@@ -930,8 +1084,9 @@ class ExportService {
 
 /// Helper class for billing stats
 class _BillingStats {
-
-  _BillingStats({required this.count, required this.totalMonthly});
-  final int count;
-  final double totalMonthly;
+  int count = 0;
+  final MoneySum totalMonthly = MoneySum();
 }
+
+/// Pictures of texts, by the text and the width they were made for.
+typedef DrawnTexts = Map<(String, double), pw.Widget>;
