@@ -335,14 +335,15 @@ class AuthService {
   Future<void> _profileAfterSignIn(User user, {String displayName = ''}) async {
     // Kept on the device, for [ensureProfile]: given once, it would be lost if
     // the app was closed before it is saved.
-    if (displayName.isNotEmpty) {
-      await AccountLedger().setPendingName(user.uid, displayName);
-    }
     final done = await attemptAll([
+      if (displayName.isNotEmpty)
+        () => AccountLedger().setPendingName(user.uid, displayName),
       if (displayName.isNotEmpty) () => user.updateDisplayName(displayName),
       () => _ensureUserProfile(user, displayName: displayName),
     ]);
-    if (done) await AccountLedger().setPendingName(user.uid, null);
+    if (done) {
+      await attemptAll([() => AccountLedger().setPendingName(user.uid, null)]);
+    }
   }
 
   /// Make sure users/{uid} exists for [user]. Idempotent; called on every
