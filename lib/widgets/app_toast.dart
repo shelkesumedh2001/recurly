@@ -25,6 +25,7 @@ void showAppToast(
 
   // Dismiss any toast currently showing so we don't stack.
   _AppToastController.instance.dismissCurrent();
+  final shownAt = _AppToastController.instance.dismissTrigger.value;
 
   late OverlayEntry entry;
   entry = OverlayEntry(
@@ -33,6 +34,7 @@ void showAppToast(
       duration: duration,
       actionLabel: actionLabel,
       onAction: onAction,
+      shownAt: shownAt,
       onClosed: () {
         if (entry.mounted) entry.remove();
         _AppToastController.instance.clear(entry);
@@ -43,6 +45,10 @@ void showAppToast(
   _AppToastController.instance.register(entry);
   overlay.insert(entry);
 }
+
+/// Take away the toast on the screen, if any, before something opens that it
+/// would cover.
+void hideAppToast() => _AppToastController.instance.dismissCurrent();
 
 /// Tracks the currently-visible toast so `showAppToast` can replace it.
 class _AppToastController {
@@ -75,6 +81,7 @@ class _AppToast extends StatefulWidget {
   const _AppToast({
     required this.message,
     required this.duration,
+    required this.shownAt,
     required this.onClosed,
     this.actionLabel,
     this.onAction,
@@ -82,6 +89,9 @@ class _AppToast extends StatefulWidget {
 
   final String message;
   final Duration duration;
+
+  /// Where the dismiss trigger stood; once it moves on, this toast closes.
+  final int shownAt;
   final VoidCallback onClosed;
   final String? actionLabel;
   final VoidCallback? onAction;
@@ -96,7 +106,6 @@ class _AppToastState extends State<_AppToast>
   late final Animation<double> _animation;
   Timer? _autoDismissTimer;
   bool _isClosing = false;
-  int _lastDismissTick = 0;
 
   @override
   void initState() {
@@ -108,14 +117,13 @@ class _AppToastState extends State<_AppToast>
     _animation = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
     _controller.forward();
     _autoDismissTimer = Timer(widget.duration, _close);
-    _lastDismissTick = _AppToastController.instance.dismissTrigger.value;
     _AppToastController.instance.dismissTrigger.addListener(_onDismissSignal);
+    // Replaced or hidden in the same moment, before it was on the screen.
+    _onDismissSignal();
   }
 
   void _onDismissSignal() {
-    final tick = _AppToastController.instance.dismissTrigger.value;
-    if (tick != _lastDismissTick) {
-      _lastDismissTick = tick;
+    if (_AppToastController.instance.dismissTrigger.value != widget.shownAt) {
       _close();
     }
   }

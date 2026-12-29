@@ -9,6 +9,7 @@ import '../models/subscription.dart';
 import '../providers/preferences_providers.dart';
 import '../services/notification_service.dart';
 import '../theme/app_tokens.dart';
+import 'app_toast.dart';
 import 'common/app_bottom_sheet.dart';
 
 /// Offers renewal reminders once, right after the user's first subscription
@@ -100,6 +101,8 @@ Future<void> _maybeShow(
   }
 
   if (!context.mounted) return;
+  // "Netflix added" would cover the text of the question.
+  hideAppToast();
   final wantsReminders = await showAppSheet<bool>(
     context,
     builder: (_) => sheet(prefs),

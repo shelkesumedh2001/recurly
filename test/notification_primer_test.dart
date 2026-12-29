@@ -1,12 +1,32 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monthglass/main.dart' show rootNavigatorKey;
 import 'package:monthglass/models/app_preferences.dart';
 import 'package:monthglass/models/credit_card.dart';
 import 'package:monthglass/models/enums.dart';
 import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/preferences_providers.dart';
 import 'package:monthglass/services/notification_service.dart';
+import 'package:monthglass/widgets/app_toast.dart';
 import 'package:monthglass/widgets/notification_primer.dart';
+
+class _NotAllowedYet implements NotificationService {
+  @override
+  Future<bool> hasPermission() async => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+class _Preferences extends StateNotifier<AppPreferences>
+    implements PreferencesNotifier {
+  _Preferences() : super(AppPreferences());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
 
 /// Pins the notification primer: who gets asked, when, at most how often,
 /// and what the ask actually says.
@@ -37,6 +57,36 @@ void main() {
         category: SubscriptionCategory.entertainment,
         createdAt: DateTime(2026, 1, 22),
       );
+
+  testWidgets('the message about what was added gives way to the question',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationServiceProvider.overrideWithValue(_NotAllowedYet()),
+          preferencesProvider.overrideWith((ref) => _Preferences()),
+        ],
+        child: MaterialApp(
+          navigatorKey: rootNavigatorKey,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => TextButton(
+                onPressed: () {
+                  showAppToast('Netflix added');
+                  maybeShowNotificationPrimer(context, ref, fixture());
+                },
+                child: const Text('Add'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Want a heads-up before it bills?'), findsOneWidget);
+    expect(find.text('Netflix added'), findsNothing);
+  });
 
   test('soonestRenewal picks the sub that bills next', () {
     withClock(Clock.fixed(DateTime(2026, 7, 16)), () {

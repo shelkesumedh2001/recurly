@@ -24,4 +24,24 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   });
+
+  testWidgets('of two toasts in the same moment only the last one shows',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: rootNavigatorKey, home: const Scaffold()),
+    );
+    showAppToast('First');
+    showAppToast('Second');
+    await tester.pumpAndSettle();
+    expect(find.text('First'), findsNothing);
+    expect(find.text('Second'), findsOneWidget);
+
+    showAppToast('Third');
+    await tester.pumpAndSettle();
+    expect(find.text('Second'), findsNothing);
+    expect(find.text('Third'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Third'), findsNothing);
+  });
 }
