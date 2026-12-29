@@ -695,24 +695,26 @@ class ExportService {
                   ),
                 ),
                 pw.Expanded(
-                  child: pw.Stack(
-                    children: [
-                      pw.Container(
-                        height: 14,
-                        decoration: pw.BoxDecoration(
-                          color: PdfColors.grey200,
-                          borderRadius: pw.BorderRadius.circular(4),
+                  child: pw.LayoutBuilder(
+                    builder: (context, constraints) => pw.Stack(
+                      children: [
+                        pw.Container(
+                          height: 14,
+                          decoration: pw.BoxDecoration(
+                            color: PdfColors.grey200,
+                            borderRadius: pw.BorderRadius.circular(4),
+                          ),
                         ),
-                      ),
-                      pw.Container(
-                        height: 14,
-                        width: 250 * (entry.value / total),
-                        decoration: pw.BoxDecoration(
-                          color: PdfColor.fromHex('#E74C3C'),
-                          borderRadius: pw.BorderRadius.circular(4),
+                        pw.Container(
+                          height: 14,
+                          width: constraints!.maxWidth * (entry.value / total),
+                          decoration: pw.BoxDecoration(
+                            color: PdfColor.fromHex('#E74C3C'),
+                            borderRadius: pw.BorderRadius.circular(4),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 pw.SizedBox(width: 8),

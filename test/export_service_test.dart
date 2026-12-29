@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monthglass/models/custom_category.dart';
 import 'package:monthglass/models/enums.dart';
@@ -50,5 +54,46 @@ void main() {
 
   test('a report spreads a long list of price changes over pages', () {
     expect(pages(60, priceChanges: true), inInclusiveRange(4, 8));
+  });
+
+  test("a category's bar is as long as its share", () async {
+    final report = ExportService().buildPdfReport(
+      const [],
+      totalMonthlySpend: 10,
+      categorySpend: {
+        for (final (category, amount) in [
+          (SubscriptionCategory.entertainment, 7.5),
+          (SubscriptionCategory.finance, 2.5),
+        ])
+          UnifiedCategory.fromEnum(category): amount,
+      },
+      displayCurrency: 'USD',
+      currencyService: CurrencyService(),
+    );
+    final contents = RegExp(
+      r'/FlateDecode[^>]*>>stream\n(.*?)\nendstream',
+      dotAll: true,
+    ).allMatches(latin1.decode(await report.save()));
+    final drawing = [
+      for (final content in contents)
+        latin1.decode(zlib.decode(latin1.encode(content[1]!))),
+    ].join('\n');
+
+    /// How wide the rounded shapes in [color] are.
+    List<double> widths(String color) => [
+          for (final shape
+              in RegExp('cm ([0-9. mlc]+) $color rg f').allMatches(drawing))
+            RegExp(r'([\d.]+) [\d.]+ l')
+                .allMatches(shape[1]!)
+                .map((m) => double.parse(m[1]!))
+                .reduce(max),
+        ];
+    final full = widths('0.93333 0.93333 0.93333');
+    final bars = widths('0.90588 0.29804 0.23529');
+    expect(full, hasLength(2));
+    expect(
+      [for (var i = 0; i < 2; i++) bars[i] / full[i]],
+      [closeTo(0.75, 0.001), closeTo(0.25, 0.001)],
+    );
   });
 }
