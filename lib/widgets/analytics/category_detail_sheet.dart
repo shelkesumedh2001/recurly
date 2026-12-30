@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/custom_category.dart';
 import '../../models/enums.dart';
 import '../../models/subscription.dart';
+import '../../providers/analytics_providers.dart';
 import '../../providers/category_providers.dart';
 import '../../providers/currency_providers.dart';
 import '../../providers/subscription_providers.dart';
@@ -17,20 +18,19 @@ class CategoryDetailSheet extends ConsumerWidget {
     super.key,
     required this.category,
     required this.categoryIndex,
-    required this.totalAmount,
   });
 
   final UnifiedCategory category;
   final int categoryIndex;
-  final double totalAmount;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final subscriptionsAsync = ref.watch(subscriptionProvider);
     final color = AppTokens.of(context).chartColor(categoryIndex);
-    // Same basis as [totalAmount] (categorySpendProvider): what I pay per
-    // month in the display currency — not the sub's raw native amount.
+    final totalAmount = ref.watch(categorySpendProvider)[category] ?? 0;
+    // On the same basis: what I pay per month in the display currency — not
+    // the sub's raw native amount.
     final monthlyCost = ref.watch(myMonthlyCostProvider);
     final categoryOf = ref.watch(categoryOfProvider);
     final currencyService = ref.watch(currencyServiceProvider);
@@ -335,7 +335,6 @@ void showCategoryDetailSheet(
   BuildContext context, {
   required UnifiedCategory category,
   required int categoryIndex,
-  required double totalAmount,
 }) {
   showModalBottomSheet(
     context: context,
@@ -349,7 +348,6 @@ void showCategoryDetailSheet(
       child: CategoryDetailSheet(
         category: category,
         categoryIndex: categoryIndex,
-        totalAmount: totalAmount,
       ),
     ),
   );

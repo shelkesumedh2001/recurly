@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/user_profile.dart';
+import '../services/account_ledger.dart';
 import '../services/auth_service.dart';
 
 /// Provider for the auth service singleton
@@ -18,6 +19,14 @@ final authStateProvider = StreamProvider<User?>((ref) {
 /// Provider for the current Firebase user
 final currentFirebaseUserProvider = Provider<User?>((ref) {
   return ref.watch(authStateProvider).value;
+});
+
+/// Whose data is on this device: the signed-in account, or after signing out
+/// the one that was. To tell my subs from copies of what others share with
+/// me; signed out, a missing uid made all of them look like copies.
+final localDataUidProvider = Provider<String?>((ref) {
+  return ref.watch(currentFirebaseUserProvider)?.uid ??
+      AccountLedger().dataOwner;
 });
 
 /// Provider for whether user is signed in

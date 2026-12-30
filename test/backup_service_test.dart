@@ -4,19 +4,20 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/services/backup_service.dart';
-import 'package:recurly/services/budget_service.dart';
-import 'package:recurly/services/credit_card_service.dart';
-import 'package:recurly/services/custom_category_service.dart';
-import 'package:recurly/services/database_service.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/services/backup_service.dart';
+import 'package:monthglass/services/budget_service.dart';
+import 'package:monthglass/services/credit_card_service.dart';
+import 'package:monthglass/services/custom_category_service.dart';
+import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/services/sync_queue.dart';
 
 void main() {
   late Directory tempDir;
 
   setUpAll(() async {
-    tempDir = await Directory.systemTemp.createTemp('recurly_backup_');
+    tempDir = await Directory.systemTemp.createTemp('monthglass_backup_');
     Hive.init(tempDir.path);
     DatabaseService.registerAdapters();
 
@@ -26,6 +27,9 @@ void main() {
     await CustomCategoryService().initialize();
     await CreditCardService().initialize();
     await BudgetService().initialize();
+    SyncQueue.debugSetInstance(
+      SyncQueue.withBox(await Hive.openBox<dynamic>('backup_test_queue')),
+    );
   });
 
   tearDownAll(() async {
@@ -57,6 +61,8 @@ void main() {
     );
 
     final json = BackupService().buildBackupJson();
+    // Every released version checks this id, so it must never change.
+    expect((jsonDecode(json) as Map<String, dynamic>)['app'], 'recurly');
 
     // Wipe everything.
     await DatabaseService().deleteAllSubscriptions();
@@ -255,5 +261,29 @@ void main() {
     final data =
         jsonDecode(BackupService().buildBackupJson()) as Map<String, dynamic>;
     expect(data.containsKey('ownerUid'), isTrue);
+  });
+
+  test('a damaged part stops the restore before anything is written',
+      () async {
+    final good = jsonDecode(BackupService().buildBackupJson())
+        as Map<String, dynamic>;
+    await DatabaseService().deleteAllSubscriptions();
+    good['subscriptions'] = [makeSub('netflix').toJson()];
+    good['creditCards'] = 'oops';
+    await expectLater(
+      BackupService().restoreFromJsonString(jsonEncode(good)),
+      throwsFormatException,
+    );
+    expect(DatabaseService().getAllSubscriptions(), isEmpty);
+  });
+
+  test('unusable price changes are left out', () {
+    final json = makeSub('netflix').toJson()
+      ..['priceHistory'] = [
+        {'price': 5, 'date': '2026-01-01T00:00:00.000'},
+        {'price': null, 'date': '2026-01-01T00:00:00.000'},
+        {'price': 5, 'date': 'yesterday'},
+      ];
+    expect(Subscription.fromJson(json).priceHistory, hasLength(1));
   });
 }

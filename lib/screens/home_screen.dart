@@ -8,12 +8,14 @@ import '../models/exchange_rate.dart';
 import '../models/subscription.dart';
 import '../models/sync_status.dart';
 import '../providers/auth_providers.dart';
+import '../providers/budget_providers.dart';
 import '../providers/currency_providers.dart';
 import '../providers/household_providers.dart';
 import '../providers/preferences_providers.dart';
 import '../providers/split_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../providers/sync_providers.dart';
+import '../providers/today_provider.dart';
 import '../services/currency_service.dart';
 import '../theme/app_tokens.dart';
 import '../utils/adaptive.dart';
@@ -60,7 +62,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ..listenManual(syncInitProvider, (_, __) {})
       ..listenManual(householdSyncProvider, (_, __) {})
       ..listenManual(householdCleanupProvider, (_, __) {})
-      ..listenManual(memberNameSyncProvider, (_, __) {});
+      ..listenManual(memberNameSyncProvider, (_, __) {})
+      ..listenManual(sharingChoiceSyncProvider, (_, __) {})
+      // Alive from the start, so that a budget saved before limits had a
+      // currency gets one before the display currency can change.
+      ..listenManual(budgetSettingsProvider, (_, __) {})
+      ..listenManual(firstSyncDoneProvider, (_, done) {
+        if (done) _offerRemindersAfterSync();
+      });
     // Show "what's new" sheet once after a version upgrade, then — only
     // once it's closed — consider asking for a review. Sequenced rather
     // than fired together so the two never stack on each other.
@@ -80,6 +89,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ref.read(preferencesProvider.notifier).markReviewRequested,
       );
     });
+  }
+
+  /// The first sync is done, but the question about reminders still waits
+  /// for the screen on top (signing in is one) to close.
+  bool _remindersToOffer = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_remindersToOffer || !_isOnTop) return;
+    _remindersToOffer = false;
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _offerRemindersAfterSync());
+  }
+
+  /// Asking also makes [didChangeDependencies] run when the answer changes.
+  bool get _isOnTop => ModalRoute.of(context)?.isCurrent ?? false;
+
+  /// Signing in on a new phone brings the subscriptions but not Android's
+  /// permission to notify, so their reminders would stay silent. The primer
+  /// asks once.
+  Future<void> _offerRemindersAfterSync() async {
+    if (!mounted) return;
+    if (!_isOnTop) {
+      _remindersToOffer = true;
+      return;
+    }
+    final next = soonestRenewal(
+      ref.read(subscriptionProvider).value ?? [],
+      ref.read(preferencesProvider),
+    );
+    if (next != null) await maybeShowNotificationPrimer(context, ref, next);
   }
 
   /// Completes with the active-subscription count once [subscriptionProvider]
@@ -116,34 +157,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.dispose();
   }
 
-  /// Compute household total with currency conversion
-  /// Counts each original subscription at full price, skips reference subs to avoid double-counting
-  double _convertedHouseholdTotal(
+  /// The household's subs, each listed once.
+  ({List<Subscription> own, List<Subscription> others}) _householdSubs(
     WidgetRef ref,
+  ) =>
+      householdSubs(
+        own: ref.watch(subscriptionProvider).value ?? [],
+        others: ref.watch(partnerSubscriptionsProvider).value ?? [],
+        myUid: ref.watch(currentFirebaseUserProvider)?.uid,
+      );
+
+  /// Total of the household's subs at full price, in the display currency.
+  double _convertedHouseholdTotal(
+    List<Subscription> subs,
     String displayCurrency,
     ExchangeRateCache? rates,
     CurrencyService currencyService,
   ) {
-    final currentUid = ref.watch(currentFirebaseUserProvider)?.uid;
-    final ownSubs = ref.watch(subscriptionProvider).value ?? [];
-    final partnerSubs = ref.watch(partnerSubscriptionsProvider).value ?? [];
-
     double total = 0;
-    // Own subs: skip reference subs (ownerUid set to someone else)
-    for (final sub in ownSubs) {
-      if (sub.ownerUid != null && sub.ownerUid != currentUid) continue;
-      if (sub.isArchived || sub.deletedAt != null) continue;
-      total += currencyService.convert(
-        amount: sub.monthlyEquivalent,
-        from: sub.currency,
-        to: displayCurrency,
-        rates: rates,
-      );
-    }
-    // Partner subs: skip their reference subs that point back to us (already counted above)
-    for (final sub in partnerSubs) {
-      if (sub.ownerUid == currentUid) continue; // reference to our sub, already counted
-      if (sub.isArchived || sub.deletedAt != null) continue;
+    for (final sub in subs) {
       total += currencyService.convert(
         amount: sub.monthlyEquivalent,
         from: sub.currency,
@@ -178,6 +210,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    ref.watch(todayProvider);
     final subscriptionsAsync = ref.watch(filteredSubscriptionsProvider);
     final spendViewMode = ref.watch(spendViewModeProvider);
     final isInHousehold = ref.watch(isInHouseholdProvider);
@@ -194,17 +227,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final rates = ref.watch(exchangeRatesProvider).value;
     final currencyService = ref.read(currencyServiceProvider);
 
+    final showsHousehold =
+        isInHousehold && spendViewMode == SpendViewMode.householdTotal;
+    final household = _householdSubs(ref);
+    // What the total, the count and "next" describe.
+    final summarized = showsHousehold
+        ? [...household.own, ...household.others]
+        : ref.watch(subscriptionProvider).value ?? const <Subscription>[];
+
     final double totalSpend;
-    if (isInHousehold && spendViewMode == SpendViewMode.householdTotal) {
-      totalSpend = _convertedHouseholdTotal(ref, displayCurrency, rates, currencyService);
+    if (showsHousehold) {
+      totalSpend = _convertedHouseholdTotal(
+        summarized,
+        displayCurrency,
+        rates,
+        currencyService,
+      );
     } else if (isInHousehold && spendViewMode == SpendViewMode.myShare) {
       totalSpend = _convertedMyShare(ref, displayCurrency, rates, currencyService);
     } else {
       totalSpend = ref.watch(convertedTotalSpendProvider);
     }
     final formattedTotal = ref.watch(formatCurrencyProvider(totalSpend));
-    final subscriptionCount = ref.watch(activeSubscriptionCountProvider);
-    final partnerSubs = ref.watch(partnerSubscriptionsProvider).value ?? [];
+    final searchQuery = ref.watch(searchQueryProvider).toLowerCase();
+    final partnerSubs = [
+      if (showsHousehold)
+        for (final sub in household.others)
+          if (sub.name.toLowerCase().contains(searchQuery)) sub,
+    ]..sort(ref.watch(homeSortOrderProvider));
+    final ownIds = {for (final sub in household.own) sub.id};
+    // The page for this has its own button to add one.
+    final isFirstRun = (subscriptionsAsync.valueOrNull?.isEmpty ?? false) &&
+        partnerSubs.isEmpty &&
+        searchQuery.isEmpty;
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -225,11 +280,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ref.read(searchQueryProvider.notifier).state = value;
                 },
               )
-            : Text(
-                AppConstants.appName,
-                style: theme.textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.5,
+            : FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  AppConstants.appName,
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.5,
+                  ),
                 ),
               ),
         actions: [
@@ -257,15 +315,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ],
       ),
       body: subscriptionsAsync.when(
-        data: (subscriptions) {
-          // Partner subs are only listed in the Household view; in My share
-          // they don't fill the screen, so they mustn't hide the empty state.
-          final showsPartnerList = isInHousehold &&
-              spendViewMode == SpendViewMode.householdTotal &&
-              partnerSubs.isNotEmpty;
-          final isEmpty = subscriptions.isEmpty && !showsPartnerList;
-          final hero =
-              _buildHeroSection(context, formattedTotal, subscriptionCount);
+        data: (filtered) {
+          // The household view lists a sub someone splits with me once, as
+          // theirs.
+          final subscriptions = showsHousehold
+              ? filtered.where((sub) => ownIds.contains(sub.id)).toList()
+              : filtered;
+          final isEmpty = subscriptions.isEmpty && partnerSubs.isEmpty;
+          final hero = _buildHeroSection(context, formattedTotal, summarized);
 
           Future<void> refresh() async {
             // Reload subscriptions from database
@@ -305,9 +362,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
             // Partner subscriptions (when in household)
-            if (isInHousehold &&
-                spendViewMode == SpendViewMode.householdTotal &&
-                partnerSubs.isNotEmpty) ...[
+            if (partnerSubs.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
@@ -429,11 +484,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, stack) => _buildErrorState(context, error.toString()),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddSubscriptionSheet,
-        elevation: 2,
-        child: const Icon(Icons.add, size: 28),
-      ),
+      floatingActionButton: isFirstRun
+          ? null
+          : LayoutBuilder(
+              // On a turned phone the keyboard leaves so little that the button
+              // would cover the ones of the app bar.
+              builder: (context, page) => page.maxHeight <
+                      MediaQuery.paddingOf(context).top +
+                          kToolbarHeight +
+                          56 +
+                          2 * kFloatingActionButtonMargin
+                  ? const SizedBox.shrink()
+                  : FloatingActionButton(
+                      onPressed: _showAddSubscriptionSheet,
+                      tooltip: 'Add subscription',
+                      elevation: 2,
+                      child: const Icon(Icons.add, size: 28),
+                    ),
+            ),
     );
   }
 
@@ -483,11 +551,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   /// Hero: monthly spend, subscription count, and what renews next.
-  Widget _buildHeroSection(BuildContext context, String formattedTotal, int count) {
+  Widget _buildHeroSection(
+    BuildContext context,
+    String formattedTotal,
+    List<Subscription> subs,
+  ) {
     final theme = Theme.of(context);
     final isInHousehold = ref.watch(isInHouseholdProvider);
     final spendViewMode = ref.watch(spendViewModeProvider);
-    final nextRenewal = _nextRenewalLine();
+    final count = subs.length;
+    final nextRenewal = _nextRenewalLine(subs);
 
     return Container(
       margin: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -510,20 +583,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                isInHousehold ? spendViewMode.displayName : 'Monthly spend',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                  fontWeight: FontWeight.w500,
-                  letterSpacing: 0.5,
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                Text(
+                  isInHousehold ? spendViewMode.displayName : 'Monthly spend',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.5,
+                  ),
                 ),
-              ),
-              if (isInHousehold)
-                _buildSpendToggle(context, theme, spendViewMode),
-            ],
+                if (isInHousehold)
+                  _buildSpendToggle(context, theme, spendViewMode),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
           // Scale the amount down to stay on a single line when the value is
@@ -564,13 +643,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   /// "Next: Netflix in 3 days" — surfaces the soonest renewal where the
   /// money actually leaves, right under the total.
-  String? _nextRenewalLine() {
-    final subs = ref.watch(subscriptionProvider).value;
-    if (subs == null || subs.isEmpty) return null;
-
+  String? _nextRenewalLine(List<Subscription> subs) {
     Subscription? next;
     for (final sub in subs) {
-      if (sub.isArchived || sub.deletedAt != null) continue;
       if (next == null || sub.daysUntilRenewal < next.daysUntilRenewal) {
         next = sub;
       }
@@ -659,30 +734,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     // First run: invite the first subscription and preview what the app
     // does — this is the onboarding, so no separate intro flow.
-    return AppEmptyState(
-      icon: Icons.receipt_long_outlined,
-      title: 'Track your first subscription',
-      message: 'Add anything that renews — streaming, cloud storage, '
-          'gym — and Recurly reminds you before it bills.',
-      actionLabel: 'Add subscription',
-      onAction: _showAddSubscriptionSheet,
-      footer: const Column(
-        children: [
-          _FeatureHint(
-            icon: Icons.notifications_active_outlined,
-            text: 'Reminders before every renewal',
-          ),
-          SizedBox(height: 12),
-          _FeatureHint(
-            icon: Icons.hourglass_bottom,
-            text: 'Free-trial tracking so you cancel in time',
-          ),
-          SizedBox(height: 12),
-          _FeatureHint(
-            icon: Icons.people_outline,
-            text: 'Split costs with your household',
-          ),
-        ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: AppEmptyState(
+        icon: Icons.receipt_long_outlined,
+        title: 'Track your first subscription',
+        message: 'Add anything that renews — streaming, cloud storage, '
+            'gym — and Monthglass reminds you before it bills.',
+        actionLabel: 'Add subscription',
+        onAction: _showAddSubscriptionSheet,
+        footer: const Column(
+          children: [
+            _FeatureHint(
+              icon: Icons.notifications_active_outlined,
+              text: 'Reminders before every renewal',
+            ),
+            SizedBox(height: 12),
+            _FeatureHint(
+              icon: Icons.hourglass_bottom,
+              text: 'Free-trial tracking so you cancel in time',
+            ),
+            SizedBox(height: 12),
+            _FeatureHint(
+              icon: Icons.people_outline,
+              text: 'Split costs with your household',
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -709,6 +787,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final added = await showModalBottomSheet<Subscription>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => const AddSubscriptionSheet(),
     );
@@ -770,16 +849,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final current = ref.read(homeSortModeProvider);
 
     void applySort(HomeSortMode mode) {
-      final notifier = ref.read(subscriptionProvider.notifier);
-      switch (mode) {
-        case HomeSortMode.date:
-          notifier.sortByDate();
-        case HomeSortMode.price:
-          notifier.sortByPrice();
-        case HomeSortMode.name:
-          notifier.sortByName();
-      }
       ref.read(preferencesProvider.notifier).setHomeSortModeIndex(mode.index);
+      ref.read(subscriptionProvider.notifier).resort();
     }
 
     showAppSheet(
@@ -840,10 +911,12 @@ class _FeatureHint extends StatelessWidget {
           color: theme.colorScheme.primary.withValues(alpha: 0.65),
         ),
         const SizedBox(width: 10),
-        Text(
-          text,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+        Flexible(
+          child: Text(
+            text,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
+            ),
           ),
         ),
       ],

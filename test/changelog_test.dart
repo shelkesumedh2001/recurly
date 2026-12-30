@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/utils/changelog.dart';
+import 'package:monthglass/utils/changelog.dart';
 
 void main() {
   group('decideChangelog', () {

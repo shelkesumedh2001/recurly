@@ -1,7 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/credit_card.dart';
-import 'package:recurly/utils/card_dates.dart';
+import 'package:monthglass/models/credit_card.dart';
+import 'package:monthglass/utils/card_dates.dart';
 
 void main() {
   group('nextOccurrenceOfDay', () {
@@ -105,6 +105,24 @@ void main() {
         expect(card.nextCutoffDate, DateTime(2026, 8, 15));
         expect(card.nextDueDate, DateTime(2026, 8, 5));
       });
+    });
+
+    test('on its due day the payment is due today, not next month', () {
+      final card = CreditCardInfo(
+        id: 'c',
+        name: 'Card',
+        cutoffDay: 15,
+        dueDay: 31,
+      );
+      bool dueOn(DateTime day) => withClock(
+            Clock.fixed(day),
+            () => card.isDueToday,
+          );
+      expect(dueOn(DateTime(2026, 12, 31, 23, 59)), isTrue);
+      expect(dueOn(DateTime(2026, 12, 30)), isFalse);
+      // The last day of a shorter month.
+      expect(dueOn(DateTime(2026, 2, 28)), isTrue);
+      expect(dueOn(DateTime(2026, 2, 27)), isFalse);
     });
 
     test('renewal inside the window lands on the statement', () {

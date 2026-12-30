@@ -200,7 +200,7 @@ class CategorySync {
       _col(uid).doc(id).set({
         'id': id,
         'deleted': true,
-        'updatedAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
       }).catchError((Object e) => debugPrint('Category delete push failed: $e')),
     );
   }

@@ -24,6 +24,14 @@ double roundCents(double amount) {
   return cents.roundToDouble() / 100;
 }
 
+/// [amount] for a text field: `3`, `7.50`, or every digit it has when that
+/// is more than cents, so that saving without a change keeps it.
+String editableAmount(double amount) {
+  if (amount == amount.roundToDouble()) return amount.toStringAsFixed(0);
+  final cents = amount.toStringAsFixed(2);
+  return double.parse(cents) == amount ? cents : amount.toString();
+}
+
 /// The one way money is shown: [roundCents], two decimals (none for
 /// JPY/KRW) and thousands separators, e.g. `formatMoney(1500, '₹')` →
 /// `₹1,500.00`.
@@ -40,3 +48,9 @@ String formatMoney(double amount, String symbol, {String? currencyCode}) {
   final body = parts.length > 1 ? '$intPart.${parts[1]}' : intPart;
   return '${negative ? '-' : ''}$symbol$body';
 }
+
+/// [amount] with the code of its currency, like `1,000.00 INR`: for one that
+/// stays unconverted among converted ones, as many currencies are written
+/// with the same symbol.
+String formatWithCode(double amount, String currency) =>
+    '${formatMoney(amount, '', currencyCode: currency)} $currency';

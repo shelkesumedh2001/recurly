@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/household.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/services/split_service.dart';
-import 'package:recurly/utils/split_copies.dart';
-import 'package:recurly/widgets/split_subscription_sheet.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/household.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/services/split_service.dart';
+import 'package:monthglass/utils/split_copies.dart';
+import 'package:monthglass/widgets/split_subscription_sheet.dart';
 
 void main() {
   group('splitShares', () {

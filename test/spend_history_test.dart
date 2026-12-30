@@ -2,12 +2,12 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/custom_category.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/providers/analytics_providers.dart';
-import 'package:recurly/utils/spend_history.dart';
-import 'package:recurly/widgets/analytics/spend_history_chart.dart';
+import 'package:monthglass/models/custom_category.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/analytics_providers.dart';
+import 'package:monthglass/utils/spend_history.dart';
+import 'package:monthglass/widgets/analytics/spend_history_chart.dart';
 
 final DateTime _now = DateTime(2026, 10, 20);
 
@@ -117,6 +117,31 @@ void main() {
     });
   });
 
+  test('a trial costs its trial price up to and including its last day', () {
+    double rate(DateTime month, DateTime today, DateTime end) => monthSpendRate(
+          [
+            _sub(price: 0, firstBill: DateTime(2026, 9, 1)).copyWith(
+              isFreeTrial: true,
+              trialEndDate: end,
+              priceAfterTrial: 12,
+            ),
+          ],
+          month,
+          shareOf: (_) => 1,
+          convert: _identity,
+          today: today,
+        );
+    final october = DateTime(2026, 10);
+    final end = DateTime(2026, 10, 20);
+    expect(rate(october, DateTime(2026, 10, 19, 15), end), 0);
+    expect(rate(october, DateTime(2026, 10, 20, 15), end), 0);
+    expect(rate(october, DateTime(2026, 10, 21, 15), end), 12);
+    // On the last day of the month, and looked back on.
+    final last = DateTime(2026, 10, 31);
+    expect(rate(october, DateTime(2026, 10, 31, 15), last), 0);
+    expect(rate(october, DateTime(2026, 11, 5), last), 12);
+  });
+
   group('computeSpendHistory', () {
     test('12 months, oldest first, ending with the current month', () {
       final h = computeSpendHistory(
@@ -196,6 +221,24 @@ void main() {
       );
       // May/Jun at 5, Jul/Aug at 6, Sep/Oct at the current 7.
       expect(_totals(h).sublist(6), [5, 5, 6, 6, 7, 7]);
+    });
+
+    test('a new price counts for the bill of the day it was entered on', () {
+      final h = computeSpendHistory(
+        subscriptions: [
+          _sub(
+            price: 12,
+            firstBill: DateTime(2026, 5, 20),
+            priceHistory: [
+              {'price': 10.0, 'currency': 'GBP', 'date': '2026-10-20T15:50:00.000'},
+              {'price': 11.0, 'currency': 'GBP', 'date': '2026-10-20T15:55:00.000'},
+            ],
+          ),
+        ],
+        now: _now,
+        convert: _identity,
+      );
+      expect(_totals(h).sublist(10), [10, 12]);
     });
 
     test('splits by category and filters by one', () {

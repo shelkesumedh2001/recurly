@@ -2,7 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/utils/adaptive.dart';
+import 'package:monthglass/utils/adaptive.dart';
 
 DisplayFeature _fold(Rect bounds, {DisplayFeatureType type = DisplayFeatureType.fold}) =>
     DisplayFeature(bounds: bounds, type: type, state: DisplayFeatureState.postureHalfOpened);

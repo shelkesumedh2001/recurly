@@ -3,13 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/credit_card.dart';
-import '../models/exchange_rate.dart';
 import '../providers/credit_card_providers.dart';
 import '../providers/currency_providers.dart';
+import '../providers/today_provider.dart';
 import '../utils/adaptive.dart';
-import '../utils/money.dart';
+import '../utils/form_check.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/common/app_empty_state.dart';
+import '../widgets/notification_primer.dart';
 
 /// Manage tracked credit cards: statement cutoff day, payment due day,
 /// and which subscriptions land on the current statement.
@@ -22,11 +23,14 @@ class CreditCardsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Credit cards')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showCardSheet(context, ref),
-        icon: const Icon(Icons.add_card),
-        label: const Text('Add card'),
-      ),
+      // Without cards the page has its own button for this.
+      floatingActionButton: cards.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _showCardSheet(context, ref),
+              icon: const Icon(Icons.add_card),
+              label: const Text('Add card'),
+            ),
       body: ReadableWidth(
         child: cards.isEmpty
             ? AppEmptyState(
@@ -59,13 +63,13 @@ class _CardTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(todayProvider);
     final theme = Theme.of(context);
     final dateFormat = DateFormat('MMM d');
-    final statementSubs = ref.watch(cardStatementSubsProvider(card.id));
+    final charges = ref.watch(cardStatementChargesProvider(card.id));
     final statementTotal = ref.watch(cardStatementTotalProvider(card.id));
     final displayCurrency = ref.watch(displayCurrencyProvider);
-    final symbol =
-        CurrencyInfo.getByCode(displayCurrency)?.symbol ?? displayCurrency;
+    final currencyService = ref.watch(currencyServiceProvider);
 
     return Card(
       margin: EdgeInsets.zero,
@@ -98,7 +102,7 @@ class _CardTile extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                'Next payment due ${dateFormat.format(card.nextDueDate)}'
+                '${card.isDueToday ? 'Payment due today' : 'Next payment due ${dateFormat.format(card.nextDueDate)}'}'
                 ' • Statement closes ${dateFormat.format(card.nextCutoffDate)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
@@ -106,12 +110,12 @@ class _CardTile extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                statementSubs.isEmpty
+                charges.isEmpty
                     ? 'No renewals on this statement'
-                    : '${statementSubs.length} '
-                        '${statementSubs.length == 1 ? 'renewal' : 'renewals'}'
+                    : '${charges.length} '
+                        '${charges.length == 1 ? 'renewal' : 'renewals'}'
                         ' this statement · '
-                        '${formatMoney(statementTotal, symbol)}'
+                        '${statementTotal == null ? 'waiting for exchange rates' : currencyService.formatAmount(statementTotal, displayCurrency)}'
                         ' — due ${dateFormat.format(card.currentStatementDueDate)}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.primary,
@@ -157,8 +161,8 @@ Future<void> _showCardSheet(
   BuildContext context,
   WidgetRef ref, {
   CreditCardInfo? card,
-}) {
-  return showModalBottomSheet(
+}) async {
+  final saved = await showModalBottomSheet<CreditCardInfo>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -170,6 +174,9 @@ Future<void> _showCardSheet(
       child: _CardFormSheet(card: card),
     ),
   );
+  if (saved != null && context.mounted) {
+    await maybeShowCardNotificationPrimer(context, ref, saved);
+  }
 }
 
 class _CardFormSheet extends ConsumerStatefulWidget {
@@ -204,26 +211,26 @@ class _CardFormSheetState extends ConsumerState<_CardFormSheet> {
   }
 
   Future<void> _save() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!checkForm(_formKey)) return;
     final notifier = ref.read(creditCardsProvider.notifier);
     final name = _nameController.text.trim();
 
+    final CreditCardInfo saved;
     if (_isEditing) {
-      await notifier.updateCard(
-        widget.card!.copyWith(
-          name: name,
-          cutoffDay: _cutoffDay,
-          dueDay: _dueDay,
-        ),
+      saved = widget.card!.copyWith(
+        name: name,
+        cutoffDay: _cutoffDay,
+        dueDay: _dueDay,
       );
+      await notifier.updateCard(saved);
     } else {
-      await notifier.addCard(
+      saved = await notifier.addCard(
         name: name,
         cutoffDay: _cutoffDay,
         dueDay: _dueDay,
       );
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) Navigator.pop(context, saved);
     showAppToast(_isEditing ? 'Card updated' : '$name added');
   }
 

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/utils/money.dart';
+import 'package:monthglass/utils/money.dart';
 
 void main() {
   group('roundMoney (bug #5 — floating-point money drift)', () {
@@ -28,5 +28,13 @@ void main() {
       expect(roundMoney(driftedSpend) <= budget, isTrue);
       expect(roundMoney(30.00000001) > budget, isFalse);
     });
+  });
+
+  test('an amount in a text field has no stray zeros and loses no digits', () {
+    expect(editableAmount(3), '3');
+    expect(editableAmount(1500), '1500');
+    expect(editableAmount(7.5), '7.50');
+    expect(editableAmount(14.99), '14.99');
+    expect(editableAmount(7.745), '7.745');
   });
 }

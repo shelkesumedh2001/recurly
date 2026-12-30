@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/navigation_providers.dart';
 import '../services/notification_service.dart';
 import '../utils/adaptive.dart';
+import '../utils/unsaved_input.dart';
 import 'analytics_screen.dart';
 import 'credit_cards_screen.dart';
 import 'home_screen.dart';
@@ -22,6 +23,10 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
   int _selectedIndex = 0;
 
   // Navigation screens
+  // Keeps the pages as they are when the phone is turned or unfolded and the
+  // frame around them changes: an open search, a chosen tab, what is typed.
+  final _pagesKey = GlobalKey();
+
   static const List<Widget> _screens = [
     HomeScreen(),
     AnalyticsScreen(),
@@ -50,7 +55,13 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
         MaterialPageRoute(builder: (_) => const CreditCardsScreen()),
       );
     } else {
-      // Subscription reminder — Home lists subs by upcoming renewal.
+      // Subscription reminder: Home lists subs by upcoming renewal. Pages open
+      // over the tabs are closed, but not a sheet, which may hold input, or a
+      // page that does.
+      Navigator.of(context).popUntil(
+        (route) =>
+            route.isFirst || route is! PageRoute || UnsavedInput.isOn(route),
+      );
       _onItemTapped(0);
     }
   }
@@ -99,6 +110,7 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
     // IndexedStack keeps every tab alive: switching is instant and
     // scroll position / search state survive the round trip.
     final body = IndexedStack(
+      key: _pagesKey,
       index: _selectedIndex,
       children: _screens,
     );
@@ -116,6 +128,8 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               onDestinationSelected: _onItemTapped,
               labelType: NavigationRailLabelType.all,
               groupAlignment: -0.85,
+              // Little is left of it above the keyboard of a turned phone.
+              scrollable: true,
               destinations: [
                 for (final d in _destinations)
                   NavigationRailDestination(
@@ -126,7 +140,18 @@ class _MainNavigationState extends ConsumerState<MainNavigation> {
               ],
             ),
             VerticalDivider(width: 1, thickness: 1, color: divider),
-            Expanded(child: body),
+            // The rail already keeps clear of a camera on the left.
+            Expanded(
+              child: Builder(
+                // The context inside the Scaffold: it has made room for the
+                // keyboard, which the pages would do again otherwise.
+                builder: (context) => MediaQuery.removePadding(
+                  context: context,
+                  removeLeft: true,
+                  child: body,
+                ),
+              ),
+            ),
           ],
         ),
       );

@@ -109,7 +109,7 @@ class _RatesUnavailableWarningState
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
       child: Material(
-        color: theme.colorScheme.errorContainer.withValues(alpha: 0.5),
+        color: theme.colorScheme.errorContainer,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),

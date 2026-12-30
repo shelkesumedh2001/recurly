@@ -1,10 +1,32 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/app_preferences.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/widgets/notification_primer.dart';
+import 'package:monthglass/main.dart' show rootNavigatorKey;
+import 'package:monthglass/models/app_preferences.dart';
+import 'package:monthglass/models/credit_card.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/preferences_providers.dart';
+import 'package:monthglass/services/notification_service.dart';
+import 'package:monthglass/widgets/app_toast.dart';
+import 'package:monthglass/widgets/notification_primer.dart';
+
+class _NotAllowedYet implements NotificationService {
+  @override
+  Future<bool> hasPermission() async => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+class _Preferences extends StateNotifier<AppPreferences>
+    implements PreferencesNotifier {
+  _Preferences() : super(AppPreferences());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
 
 /// Pins the notification primer: who gets asked, when, at most how often,
 /// and what the ask actually says.
@@ -36,11 +58,112 @@ void main() {
         createdAt: DateTime(2026, 1, 22),
       );
 
+  testWidgets('the message about what was added gives way to the question',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationServiceProvider.overrideWithValue(_NotAllowedYet()),
+          preferencesProvider.overrideWith((ref) => _Preferences()),
+        ],
+        child: MaterialApp(
+          navigatorKey: rootNavigatorKey,
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, ref, _) => TextButton(
+                onPressed: () {
+                  showAppToast('Netflix added');
+                  maybeShowNotificationPrimer(context, ref, fixture());
+                },
+                child: const Text('Add'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('Want a heads-up before it bills?'), findsOneWidget);
+    expect(find.text('Netflix added'), findsNothing);
+  });
+
   test('soonestRenewal picks the sub that bills next', () {
     withClock(Clock.fixed(DateTime(2026, 7, 16)), () {
       final later = fixture().copyWith(id: 'b', firstBillDate: DateTime(2026, 1, 30));
-      expect(soonestRenewal([later, fixture()])!.id, 'netflix');
-      expect(soonestRenewal([]), isNull);
+      final prefs = AppPreferences();
+      expect(soonestRenewal([later, fixture()], prefs)!.id, 'netflix');
+      expect(soonestRenewal([], prefs), isNull);
+
+      // With only reminders of trials, one that has none is passed over.
+      final trials = AppPreferences(
+        reminder7DaysEnabled: false,
+        reminder3DaysEnabled: false,
+        reminder1DayEnabled: false,
+        reminderOnDayEnabled: false,
+      );
+      final trial = fixture().copyWith(
+        id: 'trial',
+        isFreeTrial: true,
+        trialEndDate: DateTime(2026, 7, 28),
+      );
+      expect(soonestRenewal([fixture(), trial], trials)!.id, 'trial');
+
+      // Nor does a reminder count whose time was a moment ago.
+      final last = NotificationService.remindersFor(trial, trials).last.fireAt;
+      withClock(Clock.fixed(last.add(const Duration(minutes: 10))), () {
+        expect(soonestRenewal([trial], trials), isNull);
+      });
+    });
+  });
+
+  group('for a card', () {
+    CreditCardInfo card(String name, int dueDay) => CreditCardInfo(
+          id: name,
+          name: name,
+          cutoffDay: 15,
+          dueDay: dueDay,
+          createdAt: DateTime(2026),
+        );
+
+    test('soonestDue picks the card that is due next', () {
+      withClock(Clock.fixed(DateTime(2026, 11, 10)), () {
+        expect(soonestDue([card('a', 5), card('b', 12)])!.id, 'b');
+        expect(soonestDue([]), isNull);
+      });
+    });
+
+    test('names the reminder that comes first', () {
+      final prefs = AppPreferences();
+      String lead(DateTime now) => withClock(
+            Clock.fixed(now),
+            () => cardLeadDescriptionFor(prefs, card('Amex', 5)),
+          );
+      expect(lead(DateTime(2026, 11)), '3 days before');
+      // This morning's comes no more.
+      expect(
+        lead(DateTime(2026, 11, 2, 15)),
+        '3 days before each payment after that',
+      );
+      // Too late for all of them on the day itself, in the evening.
+      expect(lead(DateTime(2026, 11, 5, 23)), endsWith('before'));
+    });
+
+    testWidgets('asks about its next payment', (tester) async {
+      await withClock(Clock.fixed(DateTime(2026, 11)), () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: NotificationPrimerSheet.card(
+                card: card('Amex', 5),
+                leadDescription: '3 days before',
+              ),
+            ),
+          ),
+        );
+        expect(find.textContaining('Amex payment is due on Nov 5'), findsOneWidget);
+        expect(find.textContaining('3 days before'), findsOneWidget);
+      });
     });
   });
 
@@ -117,31 +240,58 @@ void main() {
   });
 
   group('leadDescriptionFor', () {
+    // Netflix bills on Jul 22.
+    String lead(AppPreferences prefs, DateTime now, [Subscription? sub]) =>
+        withClock(
+          Clock.fixed(now),
+          () => leadDescriptionFor(prefs, sub ?? fixture()),
+        );
+
     test('names the earliest enabled reminder', () {
-      expect(
-        leadDescriptionFor(
-          AppPreferences(
-            reminder7DaysEnabled: true,
-            reminder3DaysEnabled: true,
-          ),
-        ),
-        '7 days before',
+      final prefs = AppPreferences(
+        reminder7DaysEnabled: true,
+        reminder3DaysEnabled: true,
       );
+      expect(lead(prefs, DateTime(2026, 7, 10)), '7 days before');
+      // The 7-day one is past, the 3-day one isn't.
+      expect(lead(prefs, DateTime(2026, 7, 17)), '3 days before');
+      // Nor does it count on its own day, once its time is over.
+      expect(lead(prefs, DateTime(2026, 7, 15, 8)), '7 days before');
+      expect(lead(prefs, DateTime(2026, 7, 15, 15)), '3 days before');
     });
 
     test('matches the shipped default (3 days)', () {
-      expect(leadDescriptionFor(AppPreferences()), '3 days before');
+      expect(lead(AppPreferences(), DateTime(2026, 7, 10)), '3 days before');
+    });
+
+    test('does not promise a reminder for a bill that is too close', () {
+      expect(
+        lead(AppPreferences(), DateTime(2026, 7, 21)),
+        '3 days before each bill after that',
+      );
+    });
+
+    test('a trial is described by its own reminder', () {
+      final trial = fixture().copyWith(
+        isFreeTrial: true,
+        trialEndDate: DateTime(2026, 7, 22),
+      );
+      expect(
+        lead(AppPreferences(), DateTime(2026, 7, 10), trial),
+        'the day before',
+      );
     });
 
     test('falls back to something true when every lead time is off', () {
       expect(
-        leadDescriptionFor(
+        lead(
           AppPreferences(
             reminder7DaysEnabled: false,
             reminder3DaysEnabled: false,
             reminder1DayEnabled: false,
             reminderOnDayEnabled: false,
           ),
+          DateTime(2026, 7, 10),
         ),
         'before it bills',
       );

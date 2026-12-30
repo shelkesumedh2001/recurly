@@ -82,6 +82,10 @@ class CustomCategoryService {
     await _categoryBox?.delete(id);
   }
 
+  Future<void> deleteAll() async {
+    await _categoryBox?.clear();
+  }
+
   /// Reorder categories
   Future<void> reorderCategories(List<String> categoryIds) async {
     for (int i = 0; i < categoryIds.length; i++) {

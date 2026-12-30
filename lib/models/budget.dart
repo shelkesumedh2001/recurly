@@ -11,6 +11,7 @@ class BudgetSettings extends HiveObject {
     this.warningThreshold = 0.75,
     Map<String, double>? categoryBudgets,
     this.lastBudgetAlertShown,
+    this.currency,
   }) : categoryBudgets = categoryBudgets ?? {};
 
   /// Overall monthly budget limit (null = no limit set)
@@ -33,6 +34,13 @@ class BudgetSettings extends HiveObject {
   @HiveField(4)
   DateTime? lastBudgetAlertShown;
 
+  /// Currency of the limits. Null in budgets saved before 1.1.0, whose
+  /// limits are in whatever the display currency is.
+  @HiveField(5)
+  String? currency;
+
+  bool get hasAnyLimit => hasBudget || categoryBudgets.isNotEmpty;
+
   /// Check if an overall budget is set
   bool get hasBudget => overallMonthlyBudget != null && overallMonthlyBudget! > 0;
 
@@ -54,6 +62,7 @@ class BudgetSettings extends HiveObject {
     double? warningThreshold,
     Map<String, double>? categoryBudgets,
     DateTime? lastBudgetAlertShown,
+    String? currency,
     bool clearOverallBudget = false,
     bool clearLastAlert = false,
   }) {
@@ -67,8 +76,24 @@ class BudgetSettings extends HiveObject {
       lastBudgetAlertShown: clearLastAlert
           ? null
           : (lastBudgetAlertShown ?? this.lastBudgetAlertShown),
+      currency: currency ?? this.currency,
     );
   }
+
+  /// The same budget with [change] made to every limit, in [currency] if it
+  /// changes.
+  BudgetSettings withLimits(
+    double Function(double limit) change, {
+    String? currency,
+  }) =>
+      copyWith(
+        currency: currency,
+        overallMonthlyBudget: overallMonthlyBudget == null
+            ? null
+            : change(overallMonthlyBudget!),
+        categoryBudgets: categoryBudgets
+            .map((name, limit) => MapEntry(name, change(limit))),
+      );
 
   @override
   String toString() {

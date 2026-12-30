@@ -3,10 +3,10 @@ import 'dart:io';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/models/custom_category.dart';
-import 'package:recurly/services/category_sync.dart';
-import 'package:recurly/services/custom_category_service.dart';
-import 'package:recurly/services/database_service.dart';
+import 'package:monthglass/models/custom_category.dart';
+import 'package:monthglass/services/category_sync.dart';
+import 'package:monthglass/services/custom_category_service.dart';
+import 'package:monthglass/services/database_service.dart';
 
 void main() {
   const uid = 'me';
@@ -112,7 +112,7 @@ void main() {
     final service = CustomCategoryService();
 
     setUp(() async {
-      dir = await Directory.systemTemp.createTemp('recurly_cat_sync_');
+      dir = await Directory.systemTemp.createTemp('monthglass_cat_sync_');
       Hive.init(dir.path);
       DatabaseService.registerAdapters();
       box = await Hive.openBox<CustomCategory>('cat_sync_test');

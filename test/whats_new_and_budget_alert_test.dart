@@ -1,9 +1,9 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/budget.dart';
-import 'package:recurly/services/budget_service.dart';
-import 'package:recurly/utils/changelog.dart';
+import 'package:monthglass/models/budget.dart';
+import 'package:monthglass/services/budget_service.dart';
+import 'package:monthglass/utils/changelog.dart';
 
 void main() {
   // On a 411dp-wide phone the default sheet (max 9/16 of the screen)

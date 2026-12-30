@@ -1,11 +1,30 @@
 import 'package:clock/clock.dart';
 import 'package:hive/hive.dart';
 
-import '../utils/billing_cycle.dart';
+import '../utils/billing_cycle.dart' as cycles;
 import '../utils/money.dart';
 import 'enums.dart';
+import 'exchange_rate.dart';
 
 part 'subscription.g.dart';
+
+/// A choice of who sees a sub, the whole household or only those it is split
+/// with, and when it was made. See [Subscription.sharingChosenAt].
+typedef SharingChoice = ({bool withAll, DateTime? at});
+
+/// The time of a choice that was never made, or made before 1.1.0, which
+/// didn't note when: earlier than any other.
+final DateTime neverChosen = DateTime.utc(2020).toLocal();
+
+/// The choice that counts, of two: the later one. Of two from the same moment,
+/// the one to hide the sub.
+SharingChoice laterChoice(SharingChoice a, SharingChoice b) {
+  final timeA = a.at;
+  final timeB = b.at;
+  if (timeA == null || timeB == null) return timeA == null ? b : a;
+  if (timeA.isAtSameMomentAs(timeB)) return a.withAll ? b : a;
+  return timeA.isAfter(timeB) ? a : b;
+}
 
 @HiveType(typeId: 0)
 class Subscription extends HiveObject { // For recently deleted feature
@@ -30,7 +49,7 @@ class Subscription extends HiveObject { // For recently deleted feature
     this.priceAfterTrial,
     this.updatedAt,
     this.ownerUid,
-    this.householdVisible = true,
+    bool householdVisible = true,
     this.splitWith,
     this.priceHistory,
     this.customDays,
@@ -38,10 +57,26 @@ class Subscription extends HiveObject { // For recently deleted feature
     this.customCategoryId,
     this.archivedAt,
     this.paymentMethod,
-  });
+    bool? sharedWithAll,
+    DateTime? sharingChosenAt,
+  })  : sharingFromBefore = sharedWithAll == null,
+        sharedWithAll = sharedWithAll ?? householdVisible,
+        sharingChosenAt = _toMilliseconds(
+          sharingChosenAt ??
+              // Hidden before 1.1.0, which didn't record when: it can't have
+              // been later than the last change.
+              (sharedWithAll ?? householdVisible
+                  ? null
+                  : updatedAt ?? createdAt),
+        );
 
   /// Create from JSON (Firebase)
   factory Subscription.fromJson(Map<String, dynamic> json) {
+    final createdAt = DateTime.parse(json['createdAt'] as String);
+    final updatedAt = json['updatedAt'] != null
+        ? DateTime.parse(json['updatedAt'] as String).toLocal()
+        : null;
+    final sharing = _sharingIn(json, changedAt: updatedAt ?? createdAt);
     return Subscription(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -58,7 +93,7 @@ class Subscription extends HiveObject { // For recently deleted feature
       color: json['color'] as String?,
       notes: json['notes'] as String?,
       isArchived: json['isArchived'] as bool? ?? false,
-      createdAt: DateTime.parse(json['createdAt'] as String),
+      createdAt: createdAt,
       sharedWith: (json['sharedWith'] as List<dynamic>?)?.cast<String>(),
       deletedAt: json['deletedAt'] != null
           ? DateTime.parse(json['deletedAt'] as String)
@@ -70,17 +105,12 @@ class Subscription extends HiveObject { // For recently deleted feature
       priceAfterTrial: json['priceAfterTrial'] != null
           ? (json['priceAfterTrial'] as num).toDouble()
           : null,
-      updatedAt: json['updatedAt'] != null
-          ? DateTime.parse(json['updatedAt'] as String)
-          : null,
+      updatedAt: updatedAt,
       ownerUid: json['ownerUid'] as String?,
-      householdVisible: json['householdVisible'] as bool? ?? true,
       splitWith: (json['splitWith'] as List<dynamic>?)
           ?.map((e) => Map<String, dynamic>.from(e as Map))
           .toList(),
-      priceHistory: (json['priceHistory'] as List<dynamic>?)
-          ?.map((e) => Map<String, dynamic>.from(e as Map))
-          .toList(),
+      priceHistory: _validPriceHistory(json['priceHistory']),
       customDays: json['customDays'] as int?,
       cardId: json['cardId'] as String?,
       customCategoryId: json['customCategoryId'] as String?,
@@ -88,8 +118,52 @@ class Subscription extends HiveObject { // For recently deleted feature
           ? DateTime.tryParse(json['archivedAt'] as String)
           : null,
       paymentMethod: json['paymentMethod'] as String?,
-    );
+      sharedWithAll: sharing.withAll,
+      sharingChosenAt: sharing.at,
+    )..sharingFromBefore = json['sharedWithAll'] == null;
   }
+
+  /// The choice of who sees the sub in [json], last changed at [changedAt].
+  static SharingChoice _sharingIn(
+    Map<String, dynamic> json, {
+    required DateTime changedAt,
+  }) {
+    final visible = json['householdVisible'] as bool? ?? true;
+    final withAll = json['sharedWithAll'] as bool?;
+    if (withAll == null) return (withAll: visible, at: null);
+
+    final at = DateTime.tryParse(json['sharingChosenAt'] as String? ?? '');
+    // Versions before 1.1.0 only know the first field and leave the others as
+    // they were. They also write times without a time zone.
+    final lastSavedByOld = !'${json['updatedAt']}'.endsWith('Z');
+    return !visible && (withAll || lastSavedByOld)
+        ? (
+            withAll: false,
+            at: at == null || changedAt.isAfter(at) ? changedAt : at,
+          )
+        : (withAll: withAll, at: at);
+  }
+
+  /// [time] as exact as Hive stores it, so that it still equals the one in the
+  /// account after a restart.
+  static DateTime? _toMilliseconds(DateTime? time) => time == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(time.millisecondsSinceEpoch);
+
+  /// Entries without a usable price or date (a damaged backup) are dropped;
+  /// they would break every screen that shows price changes.
+  static List<Map<String, dynamic>>? _validPriceHistory(Object? raw) {
+    if (raw is! List) return null;
+    return [
+      for (final e in raw)
+        if (e is Map &&
+            e['price'] is num &&
+            e['date'] is String &&
+            DateTime.tryParse(e['date'] as String) != null)
+          Map<String, dynamic>.from(e),
+    ];
+  }
+
   @HiveField(0)
   final String id;
 
@@ -149,8 +223,11 @@ class Subscription extends HiveObject { // For recently deleted feature
   @HiveField(18)
   String? ownerUid;
 
+  /// Whether the household can read it: it is shared with everyone, or split
+  /// with someone who has to see it. Follows from the two, and is stored for
+  /// the security rules and versions before 1.1.0.
   @HiveField(19)
-  bool householdVisible;
+  bool get householdVisible => sharedWithAll || isSplit;
 
   @HiveField(20)
   List<Map<String, dynamic>>? splitWith;
@@ -186,27 +263,39 @@ class Subscription extends HiveObject { // For recently deleted feature
   @HiveField(26)
   String? paymentMethod;
 
+  // 27 was another way to store this in test versions of 1.1.0.
+
+  /// The user's choice: the whole household sees it, or only those it is split
+  /// with. It outlasts a split.
+  @HiveField(28)
+  final bool sharedWithAll;
+
+  /// When [sharedWithAll] was chosen; the later choice counts. If it was for
+  /// all subs at once, that can be before this one was added. Null for a sub
+  /// that is shared since before 1.1.0, as any choice made since is later.
+  ///
+  /// Not [updatedAt]: that says when something else was changed, on a device
+  /// which may not have heard of the choice.
+  @HiveField(29)
+  final DateTime? sharingChosenAt;
+
+  /// Whether this was stored by a version before 1.1.0 and hasn't been changed
+  /// since. [sharingChosenAt] is a guess then: all that is known is what held
+  /// at this version. Not stored itself.
+  bool sharingFromBefore;
+
+  SharingChoice get sharing => (withAll: sharedWithAll, at: sharingChosenAt);
+
+  /// Whether the owner splits it with someone, also while that waits to be
+  /// accepted.
+  bool get isSplit => splitWith?.isNotEmpty ?? false;
+
   /// Whether this subscription has any recorded price changes
   bool get hasPriceHistory => priceHistory != null && priceHistory!.isNotEmpty;
 
   /// The most recent price change entry, or null
   Map<String, dynamic>? get lastPriceChange =>
       hasPriceHistory ? priceHistory!.last : null;
-
-  /// The amount of the last price change (current price minus last recorded price)
-  double get lastPriceChangeAmount {
-    if (!hasPriceHistory) return 0;
-    final oldPrice = (lastPriceChange!['price'] as num).toDouble();
-    return price - oldPrice;
-  }
-
-  /// The percentage of the last price change
-  double get lastPriceChangePercent {
-    if (!hasPriceHistory) return 0;
-    final oldPrice = (lastPriceChange!['price'] as num).toDouble();
-    if (oldPrice == 0) return 0;
-    return ((price - oldPrice) / oldPrice) * 100;
-  }
 
   /// Calculate the next bill date based on billing cycle.
   ///
@@ -219,85 +308,52 @@ class Subscription extends HiveObject { // For recently deleted feature
     final now = clock.now();
     final today = DateTime(now.year, now.month, now.day);
 
-    // Trial path: billing chain anchors on trialEndDate, not firstBillDate.
-    if (isFreeTrial && trialEndDate != null) {
-      final trialEnd = DateTime(
-        trialEndDate!.year,
-        trialEndDate!.month,
-        trialEndDate!.day,
-      );
-      if (!trialEnd.isBefore(today)) {
-        // Trial is still active (or ends today) — first bill is on trial-end.
-        return trialEnd;
-      }
-      // Trial already ended; advance from trial-end by one or more cycles.
-      var nextDate = trialEnd;
-      while (!nextDate.isAfter(today)) {
-        nextDate = addOneCycle(billingCycle, nextDate, customDays: customDays);
-      }
-      return nextDate;
+    // A trial that is still active (or ends today) bills first on trial end.
+    if (isFreeTrial &&
+        trialEndDate != null &&
+        !_billAnchor.isBefore(today)) {
+      return _billAnchor;
     }
 
-    var nextDate = DateTime(firstBillDate.year, firstBillDate.month, firstBillDate.day);
-
-    // If start date is in the future, return it directly
-    if (nextDate.isAfter(today)) {
-      return nextDate;
-    }
-
-    // Keep adding billing cycles until we're in the future.
-    // The firstBillDate represents when the subscription started (initial payment),
-    // so the NEXT renewal is always at least one billing cycle after that.
-    // If firstBillDate is today, the next renewal is one cycle from now.
-    while (!nextDate.isAfter(today)) {
-      nextDate = addOneCycle(billingCycle, nextDate, customDays: customDays);
-    }
-
-    return nextDate;
+    // firstBillDate is when the subscription started (the initial payment),
+    // so a sub starting today renews one cycle from now.
+    return billsFrom(cycles.addCalendarDays(today, 1)).first;
   }
+
+  /// The day the billing chain starts: [firstBillDate], or the trial end for
+  /// free trials, where the first charge lands.
+  DateTime get _billAnchor {
+    final start =
+        isFreeTrial && trialEndDate != null ? trialEndDate! : firstBillDate;
+    return DateTime(start.year, start.month, start.day);
+  }
+
+  /// The day of the month a monthly sub bills on. [nextBillDate] can show an
+  /// earlier day in a short month.
+  int get billingDay => _billAnchor.day;
+
+  /// Every bill on or after [from] (a date without a time), in order and
+  /// without end.
+  Iterable<DateTime> billsFrom(DateTime from) => cycles.billsFrom(
+        billingCycle,
+        _billAnchor,
+        from,
+        customDays: customDays,
+      );
 
   /// Projected bill dates from [nextBillDate] through [end] (inclusive),
   /// honoring the billing cycle — including custom day counts, which
   /// callers hand-rolling "+1 month" math get wrong.
-  List<DateTime> upcomingRenewals(DateTime end) {
-    final dates = <DateTime>[];
-    var next = nextBillDate;
-    while (!next.isAfter(end)) {
-      dates.add(next);
-      next = addOneCycle(billingCycle, next, customDays: customDays);
-    }
-    return dates;
-  }
+  List<DateTime> upcomingRenewals(DateTime end) =>
+      billsFrom(nextBillDate).takeWhile((bill) => !bill.isAfter(end)).toList();
 
   /// Bill dates that fall inside [start, end] (both inclusive), walking
   /// the billing chain from its anchor — [firstBillDate] (the initial
   /// payment) or, for free trials, the trial-end date where the first
   /// charge lands. Unlike [upcomingRenewals] this also reconstructs
   /// charges already in the past.
-  List<DateTime> renewalsInRange(DateTime start, DateTime end) {
-    final DateTime anchor;
-    if (isFreeTrial && trialEndDate != null) {
-      anchor = DateTime(
-        trialEndDate!.year,
-        trialEndDate!.month,
-        trialEndDate!.day,
-      );
-    } else {
-      anchor = DateTime(
-        firstBillDate.year,
-        firstBillDate.month,
-        firstBillDate.day,
-      );
-    }
-
-    final dates = <DateTime>[];
-    var next = anchor;
-    while (!next.isAfter(end)) {
-      if (!next.isBefore(start)) dates.add(next);
-      next = addOneCycle(billingCycle, next, customDays: customDays);
-    }
-    return dates;
-  }
+  List<DateTime> renewalsInRange(DateTime start, DateTime end) =>
+      billsFrom(start).takeWhile((bill) => !bill.isAfter(end)).toList();
 
   /// What one renewal actually charges: the price, or the post-trial
   /// price for free trials (0 if unknown — free means free).
@@ -305,12 +361,8 @@ class Subscription extends HiveObject { // For recently deleted feature
       isFreeTrial ? (priceAfterTrial ?? price) : price;
 
   /// Days until the next renewal
-  int get daysUntilRenewal {
-    final now = clock.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final next = DateTime(nextBillDate.year, nextBillDate.month, nextBillDate.day);
-    return next.difference(today).inDays;
-  }
+  int get daysUntilRenewal =>
+      cycles.calendarDaysBetween(clock.now(), nextBillDate);
 
   /// What this sub costs per bill right now: [price] during a trial (or
   /// for a normal sub), the post-trial price once the trial has ended.
@@ -345,20 +397,7 @@ class Subscription extends HiveObject { // For recently deleted feature
   }
 
   /// Currency symbol helper
-  String get currencySymbol {
-    switch (currency) {
-      case 'USD':
-        return '\$';
-      case 'EUR':
-        return '€';
-      case 'GBP':
-        return '£';
-      case 'INR':
-        return '₹';
-      default:
-        return '\$';
-    }
-  }
+  String get currencySymbol => CurrencyInfo.getSymbol(currency);
 
   /// Formatted price string (what's billed now — see [currentPrice]).
   String get formattedPrice => formatAmount(currentPrice);
@@ -387,7 +426,8 @@ class Subscription extends HiveObject { // For recently deleted feature
       'isFreeTrial': isFreeTrial,
       'trialEndDate': trialEndDate?.toIso8601String(),
       'priceAfterTrial': priceAfterTrial,
-      'updatedAt': updatedAt?.toIso8601String(),
+      // In UTC: devices in different time zones compare it.
+      'updatedAt': updatedAt?.toUtc().toIso8601String(),
       'ownerUid': ownerUid,
       'householdVisible': householdVisible,
       'splitWith': splitWith,
@@ -397,6 +437,8 @@ class Subscription extends HiveObject { // For recently deleted feature
       'customCategoryId': customCategoryId,
       'archivedAt': archivedAt?.toIso8601String(),
       'paymentMethod': paymentMethod,
+      'sharedWithAll': sharedWithAll,
+      'sharingChosenAt': sharingChosenAt?.toUtc().toIso8601String(),
     };
   }
 
@@ -425,7 +467,6 @@ class Subscription extends HiveObject { // For recently deleted feature
     bool clearPriceAfterTrial = false,
     DateTime? updatedAt,
     String? ownerUid,
-    bool? householdVisible,
     List<Map<String, dynamic>>? splitWith,
     bool clearSplitWith = false,
     List<Map<String, dynamic>>? priceHistory,
@@ -440,6 +481,7 @@ class Subscription extends HiveObject { // For recently deleted feature
     bool clearArchivedAt = false,
     String? paymentMethod,
     bool clearPaymentMethod = false,
+    SharingChoice? sharing,
   }) {
     return Subscription(
       id: id ?? this.id,
@@ -463,7 +505,6 @@ class Subscription extends HiveObject { // For recently deleted feature
           : (priceAfterTrial ?? this.priceAfterTrial),
       updatedAt: updatedAt ?? this.updatedAt,
       ownerUid: ownerUid ?? this.ownerUid,
-      householdVisible: householdVisible ?? this.householdVisible,
       splitWith: clearSplitWith ? null : (splitWith ?? this.splitWith),
       priceHistory: clearPriceHistory ? null : (priceHistory ?? this.priceHistory),
       customDays: clearCustomDays ? null : (customDays ?? this.customDays),
@@ -474,16 +515,23 @@ class Subscription extends HiveObject { // For recently deleted feature
       archivedAt: clearArchivedAt ? null : (archivedAt ?? this.archivedAt),
       paymentMethod:
           clearPaymentMethod ? null : (paymentMethod ?? this.paymentMethod),
-    );
+      sharedWithAll: (sharing ?? this.sharing).withAll,
+      sharingChosenAt: (sharing ?? this.sharing).at,
+    )..sharingFromBefore =
+        sharingFromBefore && sharing == null && updatedAt == null;
   }
+
+  /// This sub, split and shown to the household the way [current] is now.
+  Subscription sharedLike(Subscription current) => copyWith(
+        splitWith: current.splitWith,
+        clearSplitWith: !current.isSplit,
+        sharing: current.sharing,
+      );
 
   /// Days until trial ends (for free trials)
   int get daysUntilTrialEnds {
     if (!isFreeTrial || trialEndDate == null) return -1;
-    final now = clock.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final end = DateTime(trialEndDate!.year, trialEndDate!.month, trialEndDate!.day);
-    return end.difference(today).inDays;
+    return cycles.calendarDaysBetween(clock.now(), trialEndDate!);
   }
 
   /// The sub as a regular paid subscription after its trial: billed at

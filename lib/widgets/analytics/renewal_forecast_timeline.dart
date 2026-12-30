@@ -188,7 +188,7 @@ class _RenewalForecastTimelineState
                 ? DateFormat('EEE').format(date)
                 : DateFormat('EEE').format(date),
             style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+              color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
               fontSize: 10,
             ),
           ),
@@ -209,7 +209,7 @@ class _RenewalForecastTimelineState
             Text(
               '+${renewals.length - 2} more',
               style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                 fontSize: 10,
               ),
             ),

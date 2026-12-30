@@ -16,10 +16,13 @@ import '../models/custom_category.dart';
 import '../models/subscription.dart';
 import '../utils/changelog.dart';
 import '../utils/split_copies.dart';
+import '../utils/sync_time.dart';
+import 'account_ledger.dart';
 import 'budget_service.dart';
 import 'credit_card_service.dart';
 import 'custom_category_service.dart';
 import 'database_service.dart';
+import 'sync_queue.dart';
 import 'sync_service.dart';
 
 /// What a restore actually imported, for the confirmation toast.
@@ -78,6 +81,10 @@ class BackupService {
 
   static const int formatVersion = 1;
 
+  /// Identifies the file format, not the app's display name. Changing it would
+  /// make every existing backup unreadable.
+  static const String _formatId = 'recurly';
+
   /// Refuse absurdly large files before decoding (backup files are KBs).
   static const int _maxFileBytes = 10 * 1024 * 1024;
 
@@ -85,13 +92,13 @@ class BackupService {
   String buildBackupJson() {
     final now = clock.now();
     final payload = <String, dynamic>{
-      'app': 'recurly',
+      'app': _formatId,
       'formatVersion': formatVersion,
       'exportedAt': now.toIso8601String(),
       'appBuild': kAppBuild,
       // Whose data this is: restore uses it to tell the owner's subs from
       // the partner copies the file also holds.
-      'ownerUid': _signedInUid(),
+      'ownerUid': _signedInUid() ?? AccountLedger().dataOwner,
       'subscriptions': DatabaseService()
           .getAllSubscriptions()
           .map((s) => s.toJson())
@@ -112,7 +119,7 @@ class BackupService {
     final json = buildBackupJson();
     final directory = await getTemporaryDirectory();
     final stamp = DateFormat('yyyy-MM-dd').format(clock.now());
-    final file = File('${directory.path}/recurly-backup-$stamp.json');
+    final file = File('${directory.path}/monthglass-backup-$stamp.json');
     await file.writeAsString(json);
     await Share.shareXFiles(
       [XFile(file.path, mimeType: 'application/json')],
@@ -122,7 +129,7 @@ class BackupService {
   /// Let the user pick a backup file and merge it in.
   ///
   /// Returns null if the picker was cancelled. Throws [FormatException]
-  /// with a user-readable message when the file isn't a Recurly backup.
+  /// with a user-readable message when the file isn't a Monthglass backup.
   Future<BackupRestoreResult?> restoreFromFile() async {
     final picked = await FilePicker.pickFiles();
     final path = picked?.files.single.path;
@@ -155,15 +162,26 @@ class BackupService {
     try {
       data = jsonDecode(json) as Map<String, dynamic>;
     } catch (_) {
-      throw const FormatException("That file isn't a Recurly backup.");
+      throw const FormatException("That file isn't a Monthglass backup.");
     }
-    if (data['app'] != 'recurly' || data['subscriptions'] is! List) {
-      throw const FormatException("That file isn't a Recurly backup.");
+    if (data['app'] != _formatId || data['subscriptions'] is! List) {
+      throw const FormatException("That file isn't a Monthglass backup.");
     }
     if ((data['formatVersion'] as num? ?? 0) > formatVersion) {
       throw const FormatException(
-        'This backup was made by a newer version of Recurly — '
+        'This backup was made by a newer version of Monthglass — '
         'update the app to restore it.',
+      );
+    }
+
+    // Check every part before writing any: a damaged file must not be
+    // restored halfway.
+    bool isListOrAbsent(Object? part) => part == null || part is List;
+    if (!isListOrAbsent(data['customCategories']) ||
+        !isListOrAbsent(data['creditCards']) ||
+        (data['budget'] != null && data['budget'] is! Map)) {
+      throw const FormatException(
+        'This backup file is damaged. Nothing was restored.',
       );
     }
 
@@ -188,18 +206,39 @@ class BackupService {
       }
     }
     // Only the backup owner's own subs, re-owned to this account.
+    final account = myUid ?? AccountLedger().dataOwner;
     final plan = planRestore(
       parsed,
       backupOwner: backupOwnerOf(data, parsed),
-      myUid: myUid,
-      existingOwnerOf: (id) => DatabaseService().getSubscriptionById(id)?.ownerUid,
+      myUid: account,
+      existing: DatabaseService().getSubscriptionById,
     );
     final partnerCopies = plan.skipped;
+
+    if (account != null) {
+      final ids = {for (final sub in plan.write) sub.id};
+      await SyncQueue().cancelDeletes(account, ids);
+    }
 
     var subCount = 0;
     for (final sub in plan.write) {
       try {
-        await DatabaseService().updateSubscription(sub.copyWith(updatedAt: now));
+        // Its split is brought in line with the account's at the next sync.
+        final current = DatabaseService().getSubscriptionById(sub.id);
+        final restored = sub.copyWith(
+          updatedAt: userTime(previous: current?.updatedAt, now: now),
+        );
+        final stored = DatabaseService().updateSubscription(restored);
+        if (account != null) {
+          await SyncQueue().enqueuePush(
+            account,
+            sub.id,
+            // Another account may sign in here first.
+            data: myUid == null ? restored.toJson() : null,
+            restored: true,
+          );
+        }
+        await stored;
         subCount++;
       } catch (_) {
         skipped++;
@@ -289,6 +328,7 @@ class BackupService {
         'budgetAlertsEnabled': b.budgetAlertsEnabled,
         'warningThreshold': b.warningThreshold,
         'categoryBudgets': b.categoryBudgets,
+        'currency': b.currency,
       };
 
   BudgetSettings _budgetFromJson(Map<String, dynamic> json) => BudgetSettings(
@@ -300,5 +340,6 @@ class BackupService {
         categoryBudgets: (json['categoryBudgets'] as Map?)?.map(
           (k, v) => MapEntry(k as String, (v as num).toDouble()),
         ),
+        currency: json['currency'] as String?,
       );
 }

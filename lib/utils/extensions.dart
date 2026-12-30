@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+
+import 'billing_cycle.dart';
 import 'money.dart';
 
 /// Extension methods for DateTime
@@ -22,17 +24,7 @@ extension DateTimeExtensions on DateTime {
 
   /// Check if date is tomorrow
   bool get isTomorrow {
-    final tomorrow = DateTime.now().add(const Duration(days: 1));
-    return year == tomorrow.year &&
-        month == tomorrow.month &&
-        day == tomorrow.day;
-  }
-
-  /// Get days between this date and now
-  int get daysFromNow {
-    final now = DateTime.now();
-    final diff = difference(now);
-    return diff.inDays;
+    return calendarDaysBetween(DateTime.now(), this) == 1;
   }
 }
 

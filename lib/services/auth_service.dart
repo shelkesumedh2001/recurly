@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -9,6 +10,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../models/user_profile.dart';
+import 'account_ledger.dart';
 import 'household_service.dart';
 import 'sync_service.dart';
 
@@ -73,16 +75,8 @@ class AuthService {
       password: password,
     );
     // The account exists and the user is signed in from here on: a dropped
-    // network in the steps below must not show "sign-up failed".
-    // ensureProfile() retries on the next auth change / app start.
-    final user = userCredential.user!;
-    _pendingDisplayNames[user.uid] = displayName;
-    try {
-      await user.updateDisplayName(displayName);
-    } catch (e) {
-      debugPrint('Sign-up: setting the display name failed: $e');
-    }
-    await _profileAfterSignIn(user, displayName: displayName);
+    // network must not show "sign-up failed".
+    await _profileAfterSignIn(userCredential.user!, displayName: displayName);
     return userCredential;
   }
 
@@ -112,15 +106,7 @@ class AuthService {
       appleCredential.familyName,
     ].where((n) => n != null).join(' ');
 
-    if (name.isNotEmpty) {
-      await userCredential.user?.updateDisplayName(name);
-    }
-
-    if (name.isNotEmpty) _pendingDisplayNames[userCredential.user!.uid] = name;
-    await _profileAfterSignIn(
-      userCredential.user!,
-      displayName: name.isNotEmpty ? name : null,
-    );
+    await _profileAfterSignIn(userCredential.user!, displayName: name);
     return userCredential;
   }
 
@@ -131,9 +117,21 @@ class AuthService {
     // `permission-denied` noise that would otherwise fire the moment the
     // user is signed out and the listener attempts one more read under a
     // null/other auth context.
+    final uid = _auth.currentUser?.uid;
     SyncService().dispose();
-    await _googleSignIn.signOut();
-    await _auth.signOut();
+    // Only drops the cached Google session: a failure there (no Play
+    // services, no network) must not keep the user signed in.
+    try {
+      await _googleSignIn.signOut();
+    } catch (e) {
+      debugPrint('Google sign-out failed: $e');
+    }
+    try {
+      await _auth.signOut();
+    } catch (_) {
+      if (uid != null) unawaited(SyncService().initialize(uid));
+      rethrow;
+    }
   }
 
   /// Delete account and clean up Firestore data.
@@ -146,6 +144,8 @@ class AuthService {
   ///    ordering is required by the `isHouseholdMember` Firestore rule
   ///    (which reads the household doc — so that doc must be deleted
   ///    LAST), and it also cleans split proposals and reference subs.
+  ///
+  /// The data on this device stays, as data without an account.
   Future<void> deleteAccount() async {
     final user = _auth.currentUser;
     if (user == null) return;
@@ -154,10 +154,38 @@ class AuthService {
 
     await _ensureRecentLogin(user);
 
-    // Leave/disband household. Best-effort: a failed partner-profile
-    // update must not strand the deletion — the partner's device
-    // self-heals via householdCleanupProvider once the household doc
-    // disappears.
+    // Stop syncing first: the listener would answer every delete below by
+    // deleting the local copy. And forget what was synced, or a deletion
+    // that fails halfway would do the same at the next start.
+    final sync = SyncService()..dispose();
+    await AccountLedger().forgetSynced(uid);
+    try {
+      await _deleteCloudAccount(user);
+    } catch (_) {
+      unawaited(sync.initialize(uid));
+      rethrow;
+    }
+    await sync.releaseLocalData(uid);
+
+    // Drop the cached Google session so a later "sign in" can't silently
+    // hand back credentials for the account we just deleted.
+    try {
+      await _googleSignIn.signOut();
+    } catch (e) {
+      debugPrint('Google sign-out after account deletion failed: $e');
+    }
+  }
+
+  Future<void> _deleteCloudAccount(User user) async {
+    final uid = user.uid;
+
+    // The newest version of everything, while the cloud is untouched.
+    await SyncService().importCloudData(uid);
+
+    // Leave/disband household. A failed partner-profile update must not
+    // strand the deletion: the partner's device self-heals via
+    // householdCleanupProvider once the household doc disappears. Without a
+    // connection, though, stop here: nothing has been deleted yet.
     try {
       final userDoc = await _firestore.collection('users').doc(uid).get();
       final householdId = userDoc.data()?['householdId'] as String?;
@@ -175,44 +203,21 @@ class AuthService {
           await HouseholdService().leaveHousehold(uid);
         }
       }
+    } on TimeoutException {
+      rethrow;
     } catch (e) {
+      if (e is FirebaseException && e.code == 'unavailable') rethrow;
       debugPrint('Household teardown during account deletion failed: $e');
     }
 
-    // Delete the subscriptions subcollection (batched; reference subs and
-    // split proposals were already removed by the household teardown).
-    final subsSnapshot = await _firestore
-        .collection('users')
-        .doc(uid)
-        .collection('subscriptions')
-        .get();
-    final docs = subsSnapshot.docs;
-    for (var i = 0; i < docs.length; i += 500) {
-      final batch = _firestore.batch();
-      for (final doc in docs.skip(i).take(500)) {
-        batch.delete(doc.reference);
-      }
-      await batch.commit();
-    }
+    // Subcollections don't go with the profile document.
+    await SyncService().deleteCloudData(uid, forGood: true);
 
     // Delete user profile document
     await _firestore.collection('users').doc(uid).delete();
 
-    // Tear down Firestore listeners BEFORE invalidating auth — same reason
-    // as signOut(): `user.delete()` revokes the token, and any listener
-    // still alive at that moment fires a permission-denied error.
-    SyncService().dispose();
-
     // Delete Firebase Auth account
     await user.delete();
-
-    // Drop the cached Google session so a later "sign in" can't silently
-    // hand back credentials for the account we just deleted.
-    try {
-      await _googleSignIn.signOut();
-    } catch (e) {
-      debugPrint('Google sign-out after account deletion failed: $e');
-    }
   }
 
   /// Firebase rejects `user.delete()` when the last sign-in is older than
@@ -317,25 +322,31 @@ class AuthService {
     if (user == null) throw StateError('Not signed in');
     const limit = Duration(seconds: 10);
     await user.updateDisplayName(name).timeout(limit);
+    // One from sign-up that is still waiting is outdated now, and so may be the
+    // profile.
+    await AccountLedger().setPendingName(user.uid, null);
+    await ensureProfile(user);
     await _firestore.collection('users').doc(user.uid).update({
       'displayName': name,
       'updatedAt': DateTime.now().toIso8601String(),
     }).timeout(limit);
   }
 
-  /// Names given at sign-up (or by Apple on first sign-in) whose profile
-  /// write hasn't landed yet, so a later [ensureProfile] can still use them.
-  final Map<String, String> _pendingDisplayNames = {};
-
-  /// Profile step after a successful sign-in. Never throws: the user IS
-  /// signed in, and [ensureProfile] (run on every auth change) repairs a
-  /// missing profile once the network is back.
-  Future<void> _profileAfterSignIn(User user, {String? displayName}) async {
-    try {
-      await _ensureUserProfile(user, displayName: displayName);
-      _pendingDisplayNames.remove(user.uid);
-    } catch (e) {
-      debugPrint('Profile write after sign-in failed (will retry): $e');
+  /// What is left to do after a successful sign-in: note [displayName], if a
+  /// new one was given, and see to the profile. Never throws and doesn't wait
+  /// for a lost connection: the user IS signed in, and [ensureProfile] (run on
+  /// every auth change) makes up for what is missing.
+  Future<void> _profileAfterSignIn(User user, {String displayName = ''}) async {
+    // Kept on the device, for [ensureProfile]: given once, it would be lost if
+    // the app was closed before it is saved.
+    final done = await attemptAll([
+      if (displayName.isNotEmpty)
+        () => AccountLedger().setPendingName(user.uid, displayName),
+      if (displayName.isNotEmpty) () => user.updateDisplayName(displayName),
+      () => _ensureUserProfile(user, displayName: displayName),
+    ]);
+    if (done) {
+      await attemptAll([() => AccountLedger().setPendingName(user.uid, null)]);
     }
   }
 
@@ -343,10 +354,10 @@ class AuthService {
   /// auth change and before household writes that `update()` the profile.
   /// Throws when the server can't be reached (callers retry).
   Future<void> ensureProfile(User user) async {
-    final displayName = _pendingDisplayNames[user.uid];
+    final displayName = AccountLedger().pendingName(user.uid);
     if (displayName != null && (user.displayName ?? '').isEmpty) {
       try {
-        await user.updateDisplayName(displayName);
+        await user.updateDisplayName(displayName).timeout(_limit);
       } catch (e) {
         debugPrint('Retrying display name failed: $e');
       }
@@ -358,7 +369,9 @@ class AuthService {
       email: user.email ?? '',
       photoUrl: user.photoURL,
     );
-    _pendingDisplayNames.remove(user.uid);
+    if (displayName != null) {
+      await AccountLedger().setPendingName(user.uid, null);
+    }
   }
 
   /// [ensureProfile] for the signed-in user with [uid]; no-op otherwise.
@@ -388,26 +401,20 @@ class AuthService {
   }
 
   /// Ensure user profile exists in Firestore after sign-in
-  Future<void> _ensureUserProfile(User user, {String? displayName}) async {
-    final doc = await _firestore.collection('users').doc(user.uid).get();
-    if (!doc.exists) {
-      final profile = UserProfile(
-        uid: user.uid,
-        displayName: displayName ?? user.displayName ?? '',
-        email: user.email ?? '',
-        photoUrl: user.photoURL,
-        isPro: false,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-      await _firestore.collection('users').doc(user.uid).set(profile.toJson());
-    } else {
-      // Update last sign-in info
-      await _firestore.collection('users').doc(user.uid).update({
-        'updatedAt': DateTime.now().toIso8601String(),
-        if (user.photoURL != null) 'photoUrl': user.photoURL,
-      });
-    }
+  Future<void> _ensureUserProfile(User user, {String displayName = ''}) async {
+    final created = await ensureUserProfileDoc(
+      _firestore,
+      uid: user.uid,
+      displayName: displayName.isEmpty ? user.displayName ?? '' : displayName,
+      email: user.email ?? '',
+      photoUrl: user.photoURL,
+    );
+    if (created) return;
+    // Update last sign-in info
+    await _firestore.collection('users').doc(user.uid).update({
+      'updatedAt': DateTime.now().toIso8601String(),
+      if (user.photoURL != null) 'photoUrl': user.photoURL,
+    }).timeout(_limit);
   }
 
   /// Generate a random nonce for Apple Sign In
@@ -427,14 +434,50 @@ class AuthService {
   }
 }
 
-/// Create users/{uid} if it doesn't exist; leave an existing one alone.
+/// How long to wait for an answer before treating the connection as lost.
+const Duration _limit = Duration(seconds: 10);
+
+/// Runs [steps] one after the other, for [limit] at most. None of them can
+/// fail the caller: one that throws doesn't keep the next from running, and
+/// what hangs on a lost connection goes on in the background. Whether all of
+/// it is done.
+@visibleForTesting
+Future<bool> attemptAll(
+  List<Future<void> Function()> steps, {
+  Duration limit = _limit,
+}) async {
+  var done = true;
+  Future<void> run() async {
+    for (final step in steps) {
+      try {
+        await step();
+      } catch (e) {
+        debugPrint('After sign-in, will be tried again: $e');
+        done = false;
+      }
+    }
+  }
+
+  await run().timeout(
+    limit,
+    onTimeout: () {
+      debugPrint('After sign-in: no answer, will be tried again');
+      done = false;
+    },
+  );
+  return done;
+}
+
+/// Create users/{uid} if it doesn't exist. Leave an existing one alone, except
+/// to give it a name if it has none: it can have been created at sign-up
+/// before the name was known. Whether it was created.
 ///
 /// Reads from the server, never the local cache: an offline cache that
 /// hasn't seen the doc would report "missing", and recreating it would
 /// wipe the user's householdId. Offline → throws, nothing written.
 /// The create is a merge that never sets householdId, so even a race with
 /// a household write can't clear it.
-Future<void> ensureUserProfileDoc(
+Future<bool> ensureUserProfileDoc(
   FirebaseFirestore firestore, {
   required String uid,
   required String displayName,
@@ -443,16 +486,25 @@ Future<void> ensureUserProfileDoc(
   DateTime? now,
 }) async {
   final ref = firestore.collection('users').doc(uid);
-  final doc = await ref.get(const GetOptions(source: Source.server));
-  if (doc.exists) return;
+  final doc =
+      await ref.get(const GetOptions(source: Source.server)).timeout(_limit);
+  if (doc.exists) {
+    final name = doc.data()?['displayName'] as String? ?? '';
+    if (name.trim().isEmpty && displayName.isNotEmpty) {
+      await ref.update({'displayName': displayName}).timeout(_limit);
+    }
+    return false;
+  }
   final at = (now ?? DateTime.now()).toIso8601String();
   await ref.set({
     'uid': uid,
-    'displayName': displayName,
+    // An empty one could replace the name another call has just written.
+    if (displayName.isNotEmpty) 'displayName': displayName,
     'email': email,
     'photoUrl': photoUrl,
     'isPro': false,
     'createdAt': at,
     'updatedAt': at,
-  }, SetOptions(merge: true),);
+  }, SetOptions(merge: true),).timeout(_limit);
+  return true;
 }

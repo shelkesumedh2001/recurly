@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/main.dart' show rootNavigatorKey;
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/providers/subscription_providers.dart';
-import 'package:recurly/providers/trial_providers.dart';
-import 'package:recurly/widgets/trial/trial_ended_banner.dart';
+import 'package:monthglass/main.dart' show rootNavigatorKey;
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/subscription_providers.dart';
+import 'package:monthglass/providers/trial_providers.dart';
+import 'package:monthglass/widgets/trial/trial_ended_banner.dart';
 
 /// Records calls; the real notifier needs Hive + notifications.
 class _FakeNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
@@ -16,10 +16,12 @@ class _FakeNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
   final StateController<List<Subscription>> expired;
   final calls = <String>[];
   Subscription? updated;
+  DateTime? endedOn;
 
   @override
-  Future<void> archiveSubscription(String id) async {
+  Future<void> archiveSubscription(String id, {DateTime? endedOn}) async {
     calls.add('archive $id');
+    this.endedOn = endedOn;
     expired.state = []; // archived → no longer an unconfirmed trial
   }
 
@@ -28,7 +30,11 @@ class _FakeNotifier extends StateNotifier<AsyncValue<List<Subscription>>>
       calls.add('unarchive $id');
 
   @override
-  Future<void> updateSubscription(Subscription subscription) async {
+  Future<void> updateSubscription(
+    Subscription subscription, {
+    bool? sharedWithAll,
+    Subscription? before,
+  }) async {
     calls.add('update ${subscription.id}');
     updated = subscription;
     expired.state = [];
@@ -85,6 +91,8 @@ void main() {
     await tester.tap(find.text('I cancelled'));
     await tester.pump();
     expect(notifier.calls, ['archive duo']);
+    // The bill on the day the trial ended was never paid.
+    expect(notifier.endedOn, DateTime(2026, 11, 15));
     expect(find.text('I cancelled'), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 400)); // toast in

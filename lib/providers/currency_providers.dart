@@ -1,84 +1,118 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/exchange_rate.dart';
 import '../models/subscription.dart';
+import '../services/budget_service.dart';
 import '../services/currency_service.dart';
 import '../services/database_service.dart';
 import '../services/preferences_service.dart';
 import '../utils/money.dart';
 import '../utils/split_copies.dart';
 import 'auth_providers.dart';
+import 'preferences_providers.dart';
 import 'subscription_providers.dart';
+import 'today_provider.dart';
 
 /// Currency service singleton provider
 final currencyServiceProvider = Provider<CurrencyService>((ref) {
   return CurrencyService();
 });
 
-/// User's preferred display currency (persisted to preferences)
+/// The currency totals are shown in.
 final displayCurrencyProvider = StateNotifierProvider<DisplayCurrencyNotifier, String>((ref) {
-  return DisplayCurrencyNotifier();
+  return DisplayCurrencyNotifier(ref);
 });
 
 /// Notifier for display currency that persists changes to preferences
 class DisplayCurrencyNotifier extends StateNotifier<String> {
-  DisplayCurrencyNotifier() : super(_loadInitialCurrency());
+  DisplayCurrencyNotifier(this._ref) : super(_savedCurrency()) {
+    final detected = _detect();
+    if (detected != null) {
+      // Version 1.0.8 worked it out the same way at every start, without
+      // saving it: this is what the limits were last shown in.
+      _noteBudgetCurrency(detected);
+      state = detected;
+      // Not while providers are being built.
+      Future.microtask(() => _persist(detected, chosen: false));
+    }
+  }
 
-  static String _loadInitialCurrency() {
+  final Ref _ref;
+
+  static String _savedCurrency() {
     try {
-      final prefs = PreferencesService().getPreferences();
-      final saved = prefs.displayCurrency;
-      // If display currency doesn't match any subscription currency, auto-detect
-      final detected = _detectCurrencyFromSubscriptions();
-      if (detected != null && detected != saved) {
-        final subs = DatabaseService().getActiveSubscriptions();
-        final subCurrencies = subs.map((s) => s.currency).toSet();
-        if (!subCurrencies.contains(saved)) {
-          debugPrint('Auto-detected display currency: $detected');
-          return detected;
-        }
-      }
-      return saved;
+      return PreferencesService().getPreferences().displayCurrency;
     } catch (e) {
       return 'USD';
     }
   }
 
-  /// Detect the most common currency from user's subscriptions
-  static String? _detectCurrencyFromSubscriptions() {
+  /// The most common currency of the user's subscriptions, or null when the
+  /// current one should stay: the user picked it, or some subscription is
+  /// in it.
+  String? _detect() {
     try {
-      final subs = DatabaseService().getActiveSubscriptions();
-      if (subs.isEmpty) return null;
-      // Count currency occurrences
+      if (PreferencesService().getPreferences().displayCurrencyChosen) {
+        return null;
+      }
       final counts = <String, int>{};
-      for (final sub in subs) {
+      for (final sub in DatabaseService().getActiveSubscriptions()) {
         counts[sub.currency] = (counts[sub.currency] ?? 0) + 1;
       }
-      // Return the most common one
-      final sorted = counts.entries.toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-      return sorted.first.key;
+      if (counts.isEmpty || counts.containsKey(state)) return null;
+      return (counts.entries.toList()
+            ..sort((a, b) => b.value.compareTo(a.value)))
+          .first
+          .key;
     } catch (e) {
       return null;
     }
   }
 
-  void setCurrency(String currency) {
-    state = currency;
-    _persistCurrency(currency);
+  /// Budget limits from before they had a currency are in the one they were
+  /// shown in: note it on them before that changes.
+  void _noteBudgetCurrency(String shownIn) {
+    try {
+      final budget = BudgetService().getSettings();
+      if (budget.currency == null && budget.hasAnyLimit) {
+        BudgetService().saveSettings(budget.copyWith(currency: shownIn));
+      }
+    } catch (e) {
+      debugPrint('Budget currency not noted: $e');
+    }
   }
 
-  Future<void> _persistCurrency(String currency) async {
+  /// Follow the subscriptions the first sync brought in, unless the user
+  /// picked a currency.
+  void detectFromSubscriptions() {
+    final detected = _detect();
+    if (detected == null) return;
+    _noteBudgetCurrency(state);
+    state = detected;
+    _persist(detected, chosen: false);
+  }
+
+  /// The user picked [currency].
+  void setCurrency(String currency) {
+    _noteBudgetCurrency(state);
+    state = currency;
+    _persist(currency, chosen: true);
+  }
+
+  /// Through [preferencesProvider], which writes all preferences at once:
+  /// saved behind its back, the choice was undone by the next setting.
+  Future<void> _persist(String currency, {required bool chosen}) async {
+    if (!mounted) return;
     try {
-      final prefs = PreferencesService().getPreferences();
-      await PreferencesService().updatePreferences(
-        prefs.copyWith(displayCurrency: currency),
-      );
+      await _ref
+          .read(preferencesProvider.notifier)
+          .setDisplayCurrency(currency, chosen: chosen);
     } catch (e) {
-      // Log but don't throw - state is already updated
+      debugPrint('Saving the display currency failed: $e');
     }
   }
 }
@@ -132,18 +166,32 @@ final conversionUnavailableProvider = Provider<bool>((ref) {
   final rates = ref.watch(exchangeRatesProvider).value;
   final service = ref.read(currencyServiceProvider);
 
-  return subscriptions.any(
-    (sub) =>
-        !sub.isArchived &&
-        sub.deletedAt == null &&
-        sub.currency != displayCurrency &&
+  // Archived ones still count towards this month and the open card statement
+  // for a while.
+  ref.watch(todayProvider);
+  final recently = clock.now().subtract(const Duration(days: 62));
+  final counted = [
+    ...subscriptions.where((s) => !s.isArchived && s.deletedAt == null),
+    ...ref
+        .watch(datedArchivedProvider)
+        .where((s) => s.archivedAt!.isAfter(recently)),
+  ];
+  final currencies = {
+    for (final sub in counted) ...{
+      sub.currency,
+      for (final change in sub.priceHistory ?? const <Map<String, dynamic>>[])
+        if (change['currency'] case final String currency) currency,
+    },
+  };
+  return currencies.any(
+    (currency) =>
         service.convertOrNull(
-              amount: 1,
-              from: sub.currency,
-              to: displayCurrency,
-              rates: rates,
-            ) ==
-            null,
+          amount: 1,
+          from: currency,
+          to: displayCurrency,
+          rates: rates,
+        ) ==
+        null,
   );
 });
 

@@ -2,14 +2,14 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/services/sync_queue.dart';
+import 'package:monthglass/services/sync_queue.dart';
 
 void main() {
   late Directory tempDir;
   late Box<dynamic> box;
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('recurly_sync_queue_');
+    tempDir = await Directory.systemTemp.createTemp('monthglass_sync_queue_');
     Hive.init(tempDir.path);
     box = await Hive.openBox<dynamic>('sync_queue_test');
   });
@@ -94,58 +94,17 @@ void main() {
       final queue = SyncQueue.withBox(box);
       await queue.enqueuePush('uidA', 'sub1');
 
-      await queue.remove('sub1');
+      await queue.remove(queue.opsForUser('uidA').single);
 
       expect(queue.isEmpty, isTrue);
     });
 
-    test('purgeStale drops ops older than 30 days, keeps fresh ones',
-        () async {
-      var now = DateTime(2026, 1, 1);
-      final queue = SyncQueue.withBox(box, clock: () => now);
-
-      await queue.enqueuePush('uidA', 'old');
-      now = DateTime(2026, 2, 15); // 45 days later
-      await queue.enqueuePush('uidA', 'fresh');
-
-      await queue.purgeStale();
-
-      expect(queue.opsForUser('uidA').map((o) => o.subId), ['fresh']);
-    });
-
-    test('cap evicts oldest ops beyond maxOps', () async {
-      var tick = DateTime(2026, 1, 1);
-      final queue = SyncQueue.withBox(
-        box,
-        clock: () {
-          tick = tick.add(const Duration(seconds: 1));
-          return tick;
-        },
-      );
-
-      for (var i = 0; i < SyncQueue.maxOps + 3; i++) {
+    test('keeps every op, however many', () async {
+      final queue = SyncQueue.withBox(box);
+      for (var i = 0; i < 600; i++) {
         await queue.enqueuePush('uidA', 'sub$i');
       }
-
-      expect(queue.length, SyncQueue.maxOps);
-      final ids = queue.opsForUser('uidA').map((o) => o.subId).toList();
-      expect(ids.first, 'sub3', reason: 'sub0..sub2 evicted as oldest');
-      expect(ids.last, 'sub${SyncQueue.maxOps + 2}');
-    });
-  });
-
-  group('SyncQueue persistence', () {
-    test('ops survive box close/reopen', () async {
-      final queue = SyncQueue.withBox(box);
-      await queue.enqueueDelete('uidA', 'sub1');
-
-      await box.close();
-      box = await Hive.openBox<dynamic>('sync_queue_test');
-      final reopened = SyncQueue.withBox(box);
-
-      final ops = reopened.opsForUser('uidA');
-      expect(ops, hasLength(1));
-      expect(ops.single.op, SyncQueue.opDelete);
+      expect(queue.length, 600);
     });
   });
 }

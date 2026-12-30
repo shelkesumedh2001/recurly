@@ -7,6 +7,7 @@ import '../../models/custom_category.dart';
 import '../../providers/analytics_providers.dart';
 import '../../providers/currency_providers.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/adaptive.dart';
 import '../../utils/spend_history.dart';
 import '../../utils/stagger.dart';
 
@@ -191,7 +192,7 @@ class _SpendHistoryChartState extends ConsumerState<SpendHistoryChart>
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      reservedSize: 28,
+                      reservedSize: 12 + 16 * textScaleOf(context),
                       getTitlesWidget: (value, meta) {
                         final i = value.toInt();
                         // Label every other month, always including this one.

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/custom_category.dart';
-import '../models/enums.dart';
 import '../providers/category_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../utils/adaptive.dart';
@@ -29,6 +28,7 @@ class CategoryManagementScreen extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => _showAddCategorySheet(context, ref),
+        tooltip: 'Add category',
         child: const Icon(Icons.add),
       ),
       body: ReadableWidth(
@@ -490,20 +490,10 @@ class CategoryManagementScreen extends ConsumerWidget {
               await ref
                   .read(customCategoriesProvider.notifier)
                   .deleteCategory(category.id);
-              // Keep the promise above: re-file its subscriptions under
-              // "Other" (synced) instead of leaving a dangling id.
-              final notifier = ref.read(subscriptionProvider.notifier);
-              final filed = (ref.read(subscriptionProvider).value ?? [])
-                  .where((s) => s.customCategoryId == category.id)
-                  .toList();
-              for (final sub in filed) {
-                await notifier.updateSubscription(
-                  sub.copyWith(
-                    category: SubscriptionCategory.other,
-                    clearCustomCategoryId: true,
-                  ),
-                );
-              }
+              // Keep the promise above instead of leaving a dangling id.
+              await ref
+                  .read(subscriptionProvider.notifier)
+                  .moveToOther(category.id);
               if (context.mounted) {
                 Navigator.pop(context);
                 showAppToast('"${category.name}" deleted');

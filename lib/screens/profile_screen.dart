@@ -2,9 +2,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/user_profile.dart';
 import '../providers/auth_providers.dart';
 import '../services/auth_service.dart';
 import '../utils/adaptive.dart';
+import '../utils/error_text.dart';
 import '../widgets/app_toast.dart';
 
 class ProfileScreen extends ConsumerWidget {
@@ -13,7 +15,20 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final profileAsync = ref.watch(currentUserProfileProvider);
+    final user = ref.watch(currentFirebaseUserProvider);
+    // Without a connection the profile can be missing. The user is signed in
+    // all the same, and must be able to sign out.
+    final profile = ref.watch(currentUserProfileProvider).valueOrNull ??
+        (user == null
+            ? null
+            : UserProfile(
+                uid: user.uid,
+                displayName: user.displayName ?? '',
+                email: user.email ?? '',
+                photoUrl: user.photoURL,
+                createdAt: DateTime.now(),
+                updatedAt: DateTime.now(),
+              ));
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -23,13 +38,9 @@ class ProfileScreen extends ConsumerWidget {
         elevation: 0,
       ),
       body: ReadableWidth(
-        child: profileAsync.when(
-          data: (profile) {
-            if (profile == null) {
-              return const Center(child: Text('Not signed in'));
-            }
-
-            return ListView(
+        child: profile == null
+            ? const Center(child: Text('Not signed in'))
+            : ListView(
               padding: const EdgeInsets.all(24),
               children: [
                 // Avatar
@@ -145,11 +156,7 @@ class ProfileScreen extends ConsumerWidget {
                   ),
                 ),
               ],
-            );
-          },
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Text('Error: $e')),
-        ),
+            ),
       ),
     );
   }
@@ -275,7 +282,7 @@ class ProfileScreen extends ConsumerWidget {
                   ? (e.message ??
                       'For security, sign in again and retry deleting your '
                           'account.')
-                  : 'Failed to delete account: $e';
+                  : 'Failed to delete account. ${errorText(e)}';
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(message),

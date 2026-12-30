@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../models/subscription.dart';
+import '../providers/auth_providers.dart';
 import '../providers/category_providers.dart';
+import '../providers/household_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../utils/adaptive.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/category/category_icon.dart';
 import '../widgets/common/app_empty_state.dart';
+import '../widgets/restore_sheet.dart';
 
 class ArchivedScreen extends ConsumerWidget {
   const ArchivedScreen({super.key});
@@ -14,6 +19,8 @@ class ArchivedScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    // Reloaded after every archive, restore and delete.
+    ref.watch(subscriptionProvider);
     final databaseService = ref.watch(databaseServiceProvider);
     final archivedSubscriptions = databaseService.getArchivedSubscriptions();
 
@@ -75,8 +82,13 @@ class _ArchivedCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
 
+    final isSplitCopy = _isSplitCopy(ref);
+
     return Dismissible(
       key: Key(subscription.id),
+      direction: isSplitCopy
+          ? DismissDirection.none
+          : DismissDirection.horizontal,
       background: _buildSwipeBackground(
         context,
         Alignment.centerLeft,
@@ -98,31 +110,12 @@ class _ArchivedCard extends ConsumerWidget {
           return true;
         }
       },
-      onDismissed: (direction) async {
+      onDismissed: (direction) {
+        final notifier = ref.read(subscriptionProvider.notifier);
         if (direction == DismissDirection.endToStart) {
-          // Delete permanently
-          await ref.read(databaseServiceProvider).deleteSubscription(subscription.id);
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('${subscription.name} deleted permanently'),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          }
+          _delete(notifier);
         } else {
-          // Unarchive — go through the notifier so updatedAt bumps and
-          // the change syncs to Firestore (otherwise the next remote tick
-          // would re-archive it on signed-in devices).
-          await ref.read(subscriptionProvider.notifier).unarchiveSubscription(subscription.id);
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('${subscription.name} restored'),
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
-          }
+          _unarchive(notifier);
         }
       },
       child: Container(
@@ -134,60 +127,73 @@ class _ArchivedCard extends ConsumerWidget {
             width: 1,
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Row(
-            children: [
-              // Logo
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                ),
-                child: Center(
-                  child: CategoryIcon(ref.watch(categoryOfProvider)(subscription)),
-                ),
-              ),
-
-              const SizedBox(width: 16),
-
-              // Name and info
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      subscription.name,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: isSplitCopy
+                ? () => showAppToast(
+                      '${ref.read(memberNameProvider)(subscription.ownerUid)} '
+                      'pays for ${subscription.name}, so only they can '
+                      'unarchive or delete it',
+                    )
+                : () => _showActionsSheet(context, ref),
+            borderRadius: BorderRadius.circular(20),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Row(
+                children: [
+                  // Logo
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Archived ${_getArchivedDuration()}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
-                      ),
+                    child: Center(
+                      child: CategoryIcon(ref.watch(categoryOfProvider)(subscription)),
                     ),
-                  ],
-                ),
-              ),
+                  ),
 
-              // Price
-              Text(
-                subscription.formattedPrice,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                ),
+                  const SizedBox(width: 16),
+
+                  // Name and info
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          subscription.name,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.2,
+                            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _archivedOn,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Price
+                  Text(
+                    subscription.formattedPrice,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -211,9 +217,53 @@ class _ArchivedCard extends ConsumerWidget {
     );
   }
 
-  String _getArchivedDuration() {
-    // For now, just show a placeholder
-    return 'recently';
+  /// Older versions didn't note the day. For a trial that was cancelled it is
+  /// its last day, not the one it was archived on.
+  String get _archivedOn => switch (subscription.archivedAt) {
+        final day? => 'Ended on ${DateFormat('MMM d, yyyy').format(day)}',
+        null => 'Archived',
+      };
+
+  /// Whether this is my copy of a sub someone splits with me. It follows
+  /// theirs, so a change made here would be undone.
+  bool _isSplitCopy(WidgetRef ref) {
+    final uid = ref.watch(localDataUidProvider);
+    final owner = subscription.ownerUid;
+    return owner != null && uid != null && owner != uid;
+  }
+
+  void _showActionsSheet(BuildContext context, WidgetRef ref) {
+    // Read before the sheet opens: once unarchived or deleted, this card is
+    // gone, and its ref with it.
+    final notifier = ref.read(subscriptionProvider.notifier);
+    final database = ref.read(databaseServiceProvider);
+
+    showRestoreSheet(
+      context,
+      name: subscription.name,
+      caption: _archivedOn,
+      restoreIcon: Icons.unarchive,
+      restoreLabel: 'Unarchive',
+      isStillThere: () {
+        final now = database.getSubscriptionById(subscription.id);
+        return now != null && now.isArchived && now.deletedAt == null;
+      },
+      onRestore: () => _unarchive(notifier),
+      confirmDelete: _showDeleteDialog,
+      onDelete: () => _delete(notifier),
+    );
+  }
+
+  // Both through the notifier: a change made on this device alone would be
+  // undone by the next sync.
+  Future<void> _unarchive(SubscriptionNotifier notifier) async {
+    await notifier.unarchiveSubscription(subscription.id);
+    showAppToast('${subscription.name} restored');
+  }
+
+  Future<void> _delete(SubscriptionNotifier notifier) async {
+    await notifier.deleteSubscription(subscription.id);
+    showAppToast('${subscription.name} deleted permanently');
   }
 
   Future<bool> _showDeleteDialog(BuildContext context) async {

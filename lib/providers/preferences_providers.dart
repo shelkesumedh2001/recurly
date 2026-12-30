@@ -23,8 +23,15 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
 
   /// Update preferences and persist
   Future<void> updatePreferences(AppPreferences preferences) async {
-    await _preferencesService.updatePreferences(preferences);
+    // Before the write: a second change made during it builds on this one.
+    final before = state;
     state = preferences;
+    try {
+      await _preferencesService.updatePreferences(preferences);
+    } catch (_) {
+      if (mounted && identical(state, preferences)) state = before;
+      rethrow;
+    }
   }
 
   /// Toggle master notifications switch
@@ -81,6 +88,17 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
     await updatePreferences(updated);
   }
 
+  /// Set the display currency. [chosen]: the user picked it, as opposed to it
+  /// being detected from their subscriptions.
+  Future<void> setDisplayCurrency(String code, {required bool chosen}) async {
+    await updatePreferences(
+      state.copyWith(
+        displayCurrency: code,
+        displayCurrencyChosen: chosen || state.displayCurrencyChosen,
+      ),
+    );
+  }
+
   /// Mark the first-run onboarding as complete so the app boots straight
   /// into the main navigation on subsequent launches.
   Future<void> completeOnboarding() async {
@@ -114,6 +132,7 @@ class PreferencesNotifier extends StateNotifier<AppPreferences> {
   }
 
   Future<void> setHouseholdShareAll(bool shareAll) async {
+    if (state.householdShareAll == shareAll) return;
     await updatePreferences(state.copyWith(householdShareAll: shareAll));
   }
 

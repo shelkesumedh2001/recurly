@@ -36,25 +36,42 @@ class MonthSpend {
 /// its price history.
 ///
 /// `priceHistory` is chronological; each entry records the price that was in
-/// force *before* the change on `date`. So the first entry dated after
-/// [date] holds the price at [date]; if none, the current price applies.
+/// force *before* the change on `date`. So the first entry from a later day
+/// than [date] holds the price at [date]; if none, the current price applies.
+///
+/// A new price counts for the whole day it was entered on: people notice it
+/// on the bill of that day.
 ({double price, String currency}) priceOn(Subscription sub, DateTime date) {
-  if (sub.isFreeTrial) {
-    // Trial chains bill only from trial end, at the post-trial price.
-    return (price: sub.chargePerRenewal, currency: sub.currency);
-  }
   for (final entry in sub.priceHistory ?? const <Map<String, dynamic>>[]) {
     final changedAt = DateTime.tryParse(entry['date'] as String? ?? '');
     final oldPrice = entry['price'];
     if (changedAt == null || oldPrice is! num) continue;
-    if (date.isBefore(changedAt)) {
+    if (date.isBefore(DateTime(changedAt.year, changedAt.month, changedAt.day))) {
       return (
         price: oldPrice.toDouble(),
         currency: entry['currency'] as String? ?? sub.currency,
       );
     }
   }
-  return (price: sub.price, currency: sub.currency);
+  // Trials bill only from trial end, at the post-trial price.
+  return (price: sub.chargePerRenewal, currency: sub.currency);
+}
+
+/// The days [sub] bills on from [start] through [end].
+///
+/// Archived subs bill up to the day they were archived; those without a
+/// recorded day (archived before 1.0.6) and deleted subs have none, as
+/// there's no recorded end to stop at.
+List<DateTime> billedDates(Subscription sub, DateTime start, DateTime end) {
+  if (sub.deletedAt != null) return const [];
+  var last = end;
+  if (sub.isArchived) {
+    final archivedAt = sub.archivedAt;
+    if (archivedAt == null) return const [];
+    final day = DateTime(archivedAt.year, archivedAt.month, archivedAt.day);
+    if (day.isBefore(last)) last = day;
+  }
+  return sub.renewalsInRange(start, last);
 }
 
 /// Actual bills per calendar month for the [months] months ending with the
@@ -65,9 +82,7 @@ class MonthSpend {
 /// at what it cost on that day. Bills before a subscription's first bill
 /// date don't exist, so history starts where the user's data does.
 ///
-/// Archived subs count up to the day they were archived ([Subscription.archivedAt]);
-/// archived subs without that date (archived before 1.0.6) and deleted
-/// subs are skipped — there's no recorded end to stop their history at.
+/// See [billedDates] for how archived and deleted subs count.
 List<MonthSpend> computeSpendHistory({
   required List<Subscription> subscriptions,
   required DateTime now,
@@ -85,17 +100,7 @@ List<MonthSpend> computeSpendHistory({
     final byCategory = <UnifiedCategory, double>{};
 
     for (final sub in subscriptions) {
-      if (sub.deletedAt != null) continue;
-      var lastDay = end;
-      if (sub.isArchived) {
-        final archivedAt = sub.archivedAt;
-        if (archivedAt == null) continue;
-        final archivedDay =
-            DateTime(archivedAt.year, archivedAt.month, archivedAt.day);
-        if (archivedDay.isBefore(start)) continue;
-        if (archivedDay.isBefore(lastDay)) lastDay = archivedDay;
-      }
-      for (final billDate in sub.renewalsInRange(start, lastDay)) {
+      for (final billDate in billedDates(sub, start, end)) {
         final charge = priceOn(sub, billDate);
         if (charge.price <= 0) continue;
         // My share of the bill; 1 for unsplit subs.
@@ -135,9 +140,9 @@ double monthSpendRate(
   final endOfMonth = DateTime(targetMonth.year, targetMonth.month + 1, 0);
   // "Still in its trial?" is judged today for the current month — the same
   // moment the hero total uses — and at month end for past months.
-  final asOf = today != null && today.isBefore(endOfMonth)
-      ? DateTime(today.year, today.month, today.day)
-      : endOfMonth;
+  final day =
+      today == null ? null : DateTime(today.year, today.month, today.day);
+  final isCurrent = day != null && !day.isAfter(endOfMonth);
   final startOfMonth = DateTime(targetMonth.year, targetMonth.month, 1);
 
   double total = 0;
@@ -154,10 +159,13 @@ double monthSpendRate(
     }
 
     final trialEnd = sub.isFreeTrial ? sub.trialEndDate : null;
+    final inTrial = trialEnd != null &&
+        (isCurrent
+            ? !sub.isTrialExpiredAt(day)
+            : DateTime(trialEnd.year, trialEnd.month, trialEnd.day)
+                .isAfter(endOfMonth));
     final ({double price, String currency}) charge;
-    if (trialEnd != null &&
-        DateTime(trialEnd.year, trialEnd.month, trialEnd.day)
-            .isAfter(asOf)) {
+    if (inTrial) {
       // Still in its trial that month: the trial price, once it existed
       // (same as the hero counts a running trial).
       if (sub.createdAt.isAfter(endOfMonth)) continue;

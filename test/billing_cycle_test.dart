@@ -1,8 +1,9 @@
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/utils/billing_cycle.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/utils/billing_cycle.dart';
+import 'package:monthglass/utils/card_dates.dart';
 
 void main() {
   Subscription sub({
@@ -48,12 +49,12 @@ void main() {
       expect(result, DateTime(2025, 7, 15));
     });
 
-    test('preserves hour/minute on ordinary case', () {
+    test('gives calendar days, without the time', () {
       final result = addOneCycle(
         BillingCycle.monthly,
         DateTime(2025, 6, 15, 9, 30),
       );
-      expect(result, DateTime(2025, 7, 15, 9, 30));
+      expect(result, DateTime(2025, 7, 15));
     });
   });
 
@@ -117,13 +118,13 @@ void main() {
       expect(result, DateTime(2025, 3, 2));
     });
 
-    test('preserves hour/minute on calendar-day add', () {
+    test('gives calendar days, without the time', () {
       final result = addOneCycle(
         BillingCycle.custom,
         DateTime(2025, 6, 15, 9, 30),
         customDays: 21,
       );
-      expect(result, DateTime(2025, 7, 6, 9, 30));
+      expect(result, DateTime(2025, 7, 6));
     });
 
     test('non-positive customDays falls back to 30 (never a zero step)', () {
@@ -214,12 +215,12 @@ void main() {
       expect(result, DateTime(2026, 1, 1));
     });
 
-    test('preserves hour/minute', () {
+    test('gives calendar days, without the time', () {
       final result = subtractOneCycle(
         BillingCycle.monthly,
         DateTime(2026, 2, 15, 9, 30),
       );
-      expect(result, DateTime(2026, 1, 15, 9, 30));
+      expect(result, DateTime(2026, 1, 15));
     });
 
     test('round-trips with addOneCycle on dates that do not clamp', () {
@@ -429,14 +430,13 @@ void main() {
           cycle: BillingCycle.monthly,
           firstBillDate: DateTime(2026, 1, 31),
         );
-        // Chained month-adds clamp at February and stay on the 28th —
-        // matches nextBillDate's own chaining semantics.
+        // February clamps; the months after it are back on their own day.
         final dates = s.upcomingRenewals(DateTime(2026, 4, 30));
         expect(dates, [
           DateTime(2026, 1, 31),
           DateTime(2026, 2, 28),
-          DateTime(2026, 3, 28),
-          DateTime(2026, 4, 28),
+          DateTime(2026, 3, 31),
+          DateTime(2026, 4, 30),
         ]);
       });
     });
@@ -450,5 +450,123 @@ void main() {
         expect(s.upcomingRenewals(DateTime(2026, 7, 20)), isEmpty);
       });
     });
+  });
+
+  group('end-of-month bills', () {
+    test('nextBillDate keeps the 31st after a short month', () {
+      final s = sub(
+        cycle: BillingCycle.monthly,
+        firstBillDate: DateTime(2026, 12, 31),
+      );
+      for (final (today, next) in [
+        (DateTime(2027, 2, 1), DateTime(2027, 2, 28)),
+        (DateTime(2027, 2, 28), DateTime(2027, 3, 31)),
+        (DateTime(2027, 4, 1), DateTime(2027, 4, 30)),
+        (DateTime(2028, 2, 10), DateTime(2028, 2, 29)),
+      ]) {
+        withClock(Clock.fixed(today), () => expect(s.nextBillDate, next));
+      }
+    });
+
+    test('a yearly Feb 29 comes back in leap years', () {
+      final s = sub(
+        cycle: BillingCycle.yearly,
+        firstBillDate: DateTime(2024, 2, 29),
+      );
+      expect(s.renewalsInRange(DateTime(2024), DateTime(2028, 12, 31)), [
+        DateTime(2024, 2, 29),
+        DateTime(2025, 2, 28),
+        DateTime(2026, 2, 28),
+        DateTime(2027, 2, 28),
+        DateTime(2028, 2, 29),
+      ]);
+    });
+
+    test('the 31st picked in a short month is remembered', () {
+      withClock(Clock.fixed(DateTime(2026, 6, 10)), () {
+        final s = sub(
+          cycle: BillingCycle.monthly,
+          firstBillDate: anchorForNextBill(
+            BillingCycle.monthly,
+            DateTime(2026, 6, 30),
+            billingDay: 31,
+          ),
+        );
+        expect(s.nextBillDate, DateTime(2026, 6, 30));
+        expect(s.billingDay, 31);
+        expect(s.upcomingRenewals(DateTime(2026, 8, 31)), [
+          DateTime(2026, 6, 30),
+          DateTime(2026, 7, 31),
+          DateTime(2026, 8, 31),
+        ]);
+      });
+    });
+
+    test('every day of the month, picked on every day of a year', () {
+      for (var i = 0; i < 366; i++) {
+        final today = DateTime(2027, 6, 1 + i);
+        withClock(Clock.fixed(today), () {
+          for (var day = 1; day <= 31; day++) {
+            final picked = nextOccurrenceOfDay(day, today);
+            final s = sub(
+              cycle: BillingCycle.monthly,
+              firstBillDate: anchorForNextBill(
+                BillingCycle.monthly,
+                picked,
+                billingDay: day,
+              ),
+            );
+            expect(s.nextBillDate, picked, reason: 'day $day on $today');
+            final following = s.billsFrom(addCalendarDays(picked, 1)).first;
+            expect(
+              following,
+              nextOccurrenceOfDay(day, picked),
+              reason: 'second bill, day $day on $today',
+            );
+          }
+        });
+      }
+    });
+  });
+
+  group('billsFrom', () {
+    test('finds the same bills as walking the chain from its start', () {
+      final anchor = DateTime(2020, 1, 31);
+      for (final cycle in BillingCycle.values) {
+        final walked = [
+          for (var n = 0; n < 4000; n++)
+            billNumber(cycle, anchor, n, customDays: 11),
+        ];
+        for (final from in [
+          DateTime(2019, 5, 5),
+          anchor,
+          DateTime(2020, 2, 1),
+          DateTime(2024, 2, 29),
+          DateTime(2026, 12, 31),
+        ]) {
+          expect(
+            billsFrom(cycle, anchor, from, customDays: 11).take(5).toList(),
+            walked.where((d) => !d.isBefore(from)).take(5).toList(),
+            reason: '$cycle from $from',
+          );
+        }
+      }
+    });
+  });
+
+  test('calendar days are counted right across clock changes', () {
+    // Whole years, so both changes of any timezone the tests run in.
+    for (var i = 0; i < 730; i++) {
+      final day = DateTime(2026, 1, 1 + i);
+      final next = addCalendarDays(day, 1);
+      expect(calendarDaysBetween(day, next), 1);
+      expect(calendarDaysBetween(DateTime(day.year, day.month, day.day, 23), next), 1);
+      expect(addCalendarDays(next, -1), day);
+      final s = sub(cycle: BillingCycle.monthly, firstBillDate: next);
+      withClock(
+        Clock.fixed(DateTime(day.year, day.month, day.day, 22)),
+        () => expect(s.daysUntilRenewal, 1),
+      );
+    }
   });
 }

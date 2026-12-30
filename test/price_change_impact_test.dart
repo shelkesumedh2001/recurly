@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/exchange_rate.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/providers/analytics_providers.dart';
-import 'package:recurly/services/currency_service.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/exchange_rate.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/analytics_providers.dart';
+import 'package:monthglass/services/currency_service.dart';
 
 Subscription _subWithPriceChange({
   required String id,

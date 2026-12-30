@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/auth_service.dart';
 import '../utils/adaptive.dart';
 import '../utils/email_validator.dart';
+import '../utils/form_check.dart';
+import '../utils/unsaved_input.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
@@ -14,7 +16,8 @@ class AuthScreen extends ConsumerStatefulWidget {
   ConsumerState<AuthScreen> createState() => _AuthScreenState();
 }
 
-class _AuthScreenState extends ConsumerState<AuthScreen> {
+class _AuthScreenState extends ConsumerState<AuthScreen>
+    with UnsavedInput {
   bool _isSignUp = false;
   bool _isLoading = false;
   bool _obscurePassword = true;
@@ -22,6 +25,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _nameController = TextEditingController();
+
+  @override
+  bool get hasUnsavedInput =>
+      _emailController.text.isNotEmpty ||
+      _passwordController.text.isNotEmpty ||
+      _nameController.text.isNotEmpty;
 
   @override
   void dispose() {
@@ -228,8 +237,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 const SizedBox(height: 24),
 
                 // Toggle sign in/up
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       _isSignUp
@@ -348,7 +358,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 
   Future<void> _handleEmailAuth() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!checkForm(_formKey)) return;
     setState(() => _isLoading = true);
     try {
       if (_isSignUp) {

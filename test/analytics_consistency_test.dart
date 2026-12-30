@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/utils/money.dart';
-import 'package:recurly/utils/spend_history.dart';
-import 'package:recurly/utils/split_copies.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/utils/money.dart';
+import 'package:monthglass/utils/spend_history.dart';
+import 'package:monthglass/utils/split_copies.dart';
 
 /// Analytics consistency: every screen counts the same "what I pay" total.
 /// Expected values are hand-calculated.

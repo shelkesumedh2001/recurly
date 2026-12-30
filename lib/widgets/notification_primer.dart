@@ -1,19 +1,23 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../models/app_preferences.dart';
+import '../models/credit_card.dart';
 import '../models/subscription.dart';
 import '../providers/preferences_providers.dart';
+import '../services/notification_service.dart';
 import '../theme/app_tokens.dart';
+import 'app_toast.dart';
 import 'common/app_bottom_sheet.dart';
 
 /// Offers renewal reminders once, right after the user's first subscription
-/// is saved (or a backup is restored) — and only if they say yes do we fire the Android 13+ system
+/// or card is saved (or a backup is restored) — and only if they say yes do we fire the Android 13+ system
 /// permission dialog.
 ///
 /// Why this exists: the request used to run inside `main()` before
-/// `runApp()`, so the OS asked "Allow Recurly to send notifications?" over a
+/// `runApp()`, so the OS asked "Allow Monthglass to send notifications?" over a
 /// blank screen, before the user had seen anything or entered any data. On
 /// Android 13+ two dismissals deny POST_NOTIFICATIONS permanently, and
 /// reminders are the only thing that brings anyone back to a subscription
@@ -27,6 +31,39 @@ Future<void> maybeShowNotificationPrimer(
   BuildContext context,
   WidgetRef ref,
   Subscription subscription,
+) =>
+    _maybeShow(
+      context,
+      ref,
+      (prefs) => NotificationService.remindersFor(subscription, prefs),
+      (prefs) => NotificationPrimerSheet(
+        subscription: subscription,
+        leadDescription: leadDescriptionFor(prefs, subscription),
+      ),
+    );
+
+/// The same question for someone who only tracks cards: the reminders of a
+/// payment need the permission just as much.
+Future<void> maybeShowCardNotificationPrimer(
+  BuildContext context,
+  WidgetRef ref,
+  CreditCardInfo card,
+) =>
+    _maybeShow(
+      context,
+      ref,
+      (prefs) => NotificationService.cardReminders(card, prefs),
+      (prefs) => NotificationPrimerSheet.card(
+        card: card,
+        leadDescription: cardLeadDescriptionFor(prefs, card),
+      ),
+    );
+
+Future<void> _maybeShow(
+  BuildContext context,
+  WidgetRef ref,
+  List<Reminder> Function(AppPreferences prefs) reminders,
+  Widget Function(AppPreferences prefs) sheet,
 ) async {
   final prefs = ref.read(preferencesProvider);
   final preferencesNotifier = ref.read(preferencesProvider.notifier);
@@ -37,6 +74,9 @@ Future<void> maybeShowNotificationPrimer(
   // state; this line just avoids the platform-channel read on every add
   // once the primer is settled. Deleting it changes nothing but cost.
   if (prefs.notificationPrimerShown || !prefs.notificationsEnabled) return;
+  // Nothing to be reminded of with the kinds that are switched on: a card has
+  // none a week ahead. The question stays for later.
+  if (!_anyToCome(reminders(prefs))) return;
 
   // The permission plugin talks over a platform channel, and this whole
   // flow runs un-awaited from a button handler — a throw here would surface
@@ -61,12 +101,11 @@ Future<void> maybeShowNotificationPrimer(
   }
 
   if (!context.mounted) return;
+  // "Netflix added" would cover the text of the question.
+  hideAppToast();
   final wantsReminders = await showAppSheet<bool>(
     context,
-    builder: (sheetContext) => NotificationPrimerSheet(
-      subscription: subscription,
-      leadDescription: leadDescriptionFor(prefs),
-    ),
+    builder: (_) => sheet(prefs),
   );
 
   // Asked once, however they answered — including a swipe-away.
@@ -85,8 +124,32 @@ Future<void> maybeShowNotificationPrimer(
   }
 }
 
-/// The sub in [subs] that bills next, to ask about after a restore.
-Subscription? soonestRenewal(List<Subscription> subs) {
+/// One whose time has just passed may still be in the list.
+List<Reminder> _toCome(List<Reminder> reminders) => [
+      for (final reminder in reminders)
+        if (reminder.fireAt.isAfter(clock.now())) reminder,
+    ];
+
+bool _anyToCome(List<Reminder> reminders) => _toCome(reminders).isNotEmpty;
+
+/// The card in [cards] whose payment is due next, to ask about after a restore.
+CreditCardInfo? soonestDue(List<CreditCardInfo> cards) {
+  if (cards.isEmpty) return null;
+  return cards.reduce(
+    (a, b) => b.nextDueDate.isBefore(a.nextDueDate) ? b : a,
+  );
+}
+
+/// The sub in [subs] that bills next among those with a reminder, to ask about
+/// after a restore.
+Subscription? soonestRenewal(
+  List<Subscription> subs,
+  AppPreferences preferences,
+) {
+  subs = [
+    for (final sub in subs)
+      if (_anyToCome(NotificationService.remindersFor(sub, preferences))) sub,
+  ];
   if (subs.isEmpty) return null;
   return subs.reduce(
     (a, b) => b.nextBillDate.isBefore(a.nextBillDate) ? b : a,
@@ -125,34 +188,74 @@ PrimerDecision primerDecision(
   return PrimerDecision.offer;
 }
 
-/// How the primer describes the reminder the user would actually get,
-/// read from their current lead-time preferences rather than hardcoded.
-/// Names the earliest enabled reminder — that's the one that arrives first.
+/// How the primer describes the reminder the user would actually get first
+/// for [subscription], from the same rules that schedule them.
 @visibleForTesting
-String leadDescriptionFor(AppPreferences prefs) {
-  if (prefs.reminder7DaysEnabled) return '7 days before';
-  if (prefs.reminder3DaysEnabled) return '3 days before';
-  if (prefs.reminder1DayEnabled) return 'the day before';
-  if (prefs.reminderOnDayEnabled) return 'on the day';
-  return 'before it bills';
+String leadDescriptionFor(AppPreferences prefs, Subscription subscription) {
+  final reminders =
+      _toCome(NotificationService.remindersFor(subscription, prefs));
+  if (reminders.isEmpty) return 'before it bills';
+  final first = reminders.first;
+  // Too late for the coming bill: don't promise a reminder for it.
+  final missesNext = first.billDate.isAfter(subscription.nextBillDate);
+  return _leadText(first, missesNext: missesNext, event: 'bill');
+}
+
+/// [leadDescriptionFor] a card payment.
+@visibleForTesting
+String cardLeadDescriptionFor(AppPreferences prefs, CreditCardInfo card) {
+  final reminders = _toCome(NotificationService.cardReminders(card, prefs));
+  if (reminders.isEmpty) return 'before it is due';
+  final first = reminders.first;
+  return _leadText(
+    first,
+    missesNext: first.billDate.isAfter(card.nextDueDate),
+    event: 'payment',
+  );
+}
+
+String _leadText(
+  Reminder first, {
+  required bool missesNext,
+  required String event,
+}) {
+  final lead = switch (first.daysBefore) {
+    0 => missesNext ? 'on the day of' : 'on the day',
+    1 => 'the day before',
+    final days => '$days days before',
+  };
+  return missesNext ? '$lead each $event after that' : lead;
 }
 
 /// The primer's contents: a real date from a real subscription, and two
 /// plain choices. Pops `true` only on an explicit yes.
 class NotificationPrimerSheet extends StatelessWidget {
-  const NotificationPrimerSheet({
+  NotificationPrimerSheet({
     super.key,
-    required this.subscription,
-    required this.leadDescription,
-  });
+    required Subscription subscription,
+    required String leadDescription,
+  })  : _question = 'Want a heads-up before it bills?',
+        _message = '${subscription.name} bills on '
+            '${_day(subscription.nextBillDate)}. Monthglass can remind you '
+            '$leadDescription, so a renewal never catches you out.';
 
-  final Subscription subscription;
-  final String leadDescription;
+  NotificationPrimerSheet.card({
+    super.key,
+    required CreditCardInfo card,
+    required String leadDescription,
+  })  : _question = 'Want a heads-up before it is due?',
+        _message = 'Your ${card.name} payment is due on '
+            '${_day(card.nextDueDate)}. Monthglass can remind you '
+            '$leadDescription, so you never miss a payment.';
+
+  final String _question;
+  final String _message;
+
+  static String _day(DateTime date) => DateFormat('MMM d').format(date);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final billDate = DateFormat('MMM d').format(subscription.nextBillDate);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
@@ -174,7 +277,7 @@ class NotificationPrimerSheet extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            'Want a heads-up before it bills?',
+            _question,
             style: theme.textTheme.titleLarge?.copyWith(
               fontWeight: FontWeight.w700,
               letterSpacing: -0.3,
@@ -182,8 +285,7 @@ class NotificationPrimerSheet extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            '${subscription.name} bills on $billDate. Recurly can remind you '
-            '$leadDescription, so a renewal never catches you out.',
+            _message,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurface.withValues(alpha: 0.65),
               height: 1.4,

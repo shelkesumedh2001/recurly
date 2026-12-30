@@ -1,11 +1,16 @@
+import 'dart:io';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/household.dart';
-import 'package:recurly/models/user_profile.dart';
-import 'package:recurly/providers/auth_providers.dart';
-import 'package:recurly/providers/household_providers.dart';
-import 'package:recurly/services/household_service.dart';
+import 'package:hive/hive.dart';
+import 'package:monthglass/models/household.dart';
+import 'package:monthglass/models/user_profile.dart';
+import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/household_providers.dart';
+import 'package:monthglass/providers/preferences_providers.dart';
+import 'package:monthglass/services/account_ledger.dart';
+import 'package:monthglass/services/household_service.dart';
 
 class _FakeUser extends Fake implements User {
   @override
@@ -35,6 +40,8 @@ void main() {
       String? householdId = 'h1',
       List<String> members = const ['me', 'other'],
       Map<String, String> names = const {'me': 'sam01', 'other': 'Alex'},
+      String label = 'Partner',
+      void Function(ProviderContainer container)? then,
     }) async {
       final service = _FakeHouseholdService();
       final now = DateTime(2026, 12, 16);
@@ -67,6 +74,7 @@ void main() {
             ),
           ),
           householdServiceProvider.overrideWithValue(service),
+          partnerLabelProvider.overrideWithValue(label),
         ],
       );
       addTearDown(container.dispose);
@@ -75,6 +83,8 @@ void main() {
       await container.read(currentHouseholdProvider.future);
       await Future<void>.delayed(Duration.zero);
       container.read(memberNameSyncProvider);
+      await Future<void>.delayed(Duration.zero);
+      then?.call(container);
       return service.writes;
     }
 
@@ -90,6 +100,43 @@ void main() {
     test('keeps the email prefix while there is no name', () async {
       expect(await run(profileName: ''), isEmpty);
     });
+    group('a nickname from before it was noted whom it is for', () {
+      late Directory dir;
+      setUp(() async {
+        dir = await Directory.systemTemp.createTemp('nickname');
+        Hive.init(dir.path);
+        AccountLedger().debugSetBox(await Hive.openBox<dynamic>('ledger'));
+      });
+      tearDown(() async {
+        AccountLedger().debugSetBox(null);
+        await Hive.close();
+        await dir.delete(recursive: true);
+      });
+
+      test('stays with the one who is there', () async {
+        await run(label: 'Hubby');
+        expect(AccountLedger().namedMember, 'other');
+      });
+
+      test('does not pass to the next one who joins', () async {
+        await run(label: 'Hubby', householdId: null);
+        expect(AccountLedger().namedMember, isNot('other'));
+        await run(label: 'Hubby');
+        expect(AccountLedger().namedMember, isNot('other'));
+      });
+
+      test('nor in the same household', () async {
+        await run(
+          label: 'Hubby',
+          members: const ['me'],
+          then: (container) =>
+              expect(container.read(othersLabelProvider), 'Partner'),
+        );
+        await run(label: 'Hubby');
+        expect(AccountLedger().namedMember, isNot('other'));
+      });
+    });
+
     test('writes nothing after leaving', () async {
       expect(await run(members: const ['other']), isEmpty);
       expect(await run(householdId: null), isEmpty);

@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../../providers/analytics_providers.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/adaptive.dart';
 
 class SubscriptionCountChart extends ConsumerStatefulWidget {
   const SubscriptionCountChart({super.key});
@@ -55,7 +56,11 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
     }
 
     final maxCount = countData.fold<int>(0, (max, item) => item.count > max ? item.count : max);
-    final maxY = (maxCount + 2).toDouble(); // Buffer above max
+    // Room above the line, up to the axis' next step: a label for the top on
+    // its own would sit right on the one below it.
+    final top = maxCount + 2;
+    final step = top > 8 ? (top / 4).ceilToDouble() : 1.0;
+    final maxY = (top / step).ceil() * step;
 
     return AnimatedBuilder(
       animation: _animation,
@@ -113,8 +118,10 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
                       if (index < 0 || index >= countData.length) {
                         return const SizedBox.shrink();
                       }
-                      // Show every 2nd label to avoid crowding
-                      if (index % 2 != 0) return const SizedBox.shrink();
+                      // Not every label, to avoid crowding
+                      if (index % (textScaleOf(context) > 1.5 ? 3 : 2) != 0) {
+                        return const SizedBox.shrink();
+                      }
                       final data = countData[index];
                       return SideTitleWidget(
                         meta: meta,
@@ -128,14 +135,14 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
                         ),
                       );
                     },
-                    reservedSize: 30,
+                    reservedSize: 14 + 16 * textScaleOf(context),
                   ),
                 ),
                 leftTitles: AxisTitles(
                   sideTitles: SideTitles(
                     showTitles: true,
-                    interval: maxY > 8 ? (maxY / 4).ceilToDouble() : 1,
-                    reservedSize: 32,
+                    interval: step,
+                    reservedSize: 16 + 16 * textScaleOf(context),
                     getTitlesWidget: (double value, TitleMeta meta) {
                       if (value != value.roundToDouble()) return const SizedBox.shrink();
                       return SideTitleWidget(
@@ -160,7 +167,7 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
               gridData: FlGridData(
                 show: true,
                 drawVerticalLine: false,
-                horizontalInterval: maxY > 8 ? (maxY / 4).ceilToDouble() : 1,
+                horizontalInterval: step,
                 getDrawingHorizontalLine: (value) {
                   return FlLine(
                     color: theme.colorScheme.outline.withValues(alpha: 0.1),
@@ -179,6 +186,8 @@ class _SubscriptionCountChartState extends ConsumerState<SubscriptionCountChart>
                   }).toList(),
                   isCurved: true,
                   curveSmoothness: 0.3,
+                  // The curve would dip below 0 before a steep rise.
+                  preventCurveOverShooting: true,
                   color: theme.colorScheme.primary,
                   barWidth: 2.5,
                   isStrokeCapRound: true,

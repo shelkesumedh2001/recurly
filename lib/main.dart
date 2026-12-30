@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_displaymode/flutter_displaymode.dart';
@@ -6,8 +8,10 @@ import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
+import 'providers/currency_providers.dart';
 import 'providers/preferences_providers.dart';
 import 'providers/theme_providers.dart';
+import 'providers/today_provider.dart';
 import 'screens/main_navigation.dart';
 import 'screens/onboarding_screen.dart';
 import 'services/budget_service.dart';
@@ -124,25 +128,13 @@ void main() async {
 
   // Initialize and configure notification service
   try {
-    final notificationService = NotificationService();
-    await notificationService.initialize();
+    await NotificationService().initialize();
 
     // No permission request here by design. It used to run at this point —
     // before runApp(), so the OS prompt appeared over a blank screen and
     // startup blocked on the user's answer. `maybeShowNotificationPrimer`
     // now asks after the first subscription is saved, where the request
     // has context. See widgets/notification_primer.dart.
-
-    // Reschedule all notifications on app start (handles app restart, date changes)
-    final preferences = PreferencesService().getPreferences();
-    if (preferences.notificationsEnabled) {
-      final subscriptions = DatabaseService().getActiveSubscriptions();
-      await notificationService.rescheduleAllNotifications(
-        subscriptions,
-        preferences,
-        cards: CreditCardService().getAllCards(),
-      );
-    }
   } catch (e) {
     debugPrint('Failed to initialize notification service: $e');
   }
@@ -159,8 +151,17 @@ void main() async {
   // Run app with Riverpod
   runApp(
     const ProviderScope(
-      child: RecurlyApp(),
+      child: MonthglassApp(),
     ),
+  );
+
+  // Every app start moves the reminders along (dates pass, bills renew).
+  // After runApp: with many subscriptions this takes a moment, and the first
+  // frame doesn't need it.
+  unawaited(
+    NotificationService().rescheduleAllNotifications().catchError(
+          (Object e) => debugPrint('Failed to rebuild reminders: $e'),
+        ),
   );
 }
 
@@ -173,8 +174,8 @@ final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
 /// ScaffoldMessenger interaction quirks.
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
-class RecurlyApp extends ConsumerWidget {
-  const RecurlyApp({super.key});
+class MonthglassApp extends ConsumerWidget {
+  const MonthglassApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -183,26 +184,44 @@ class RecurlyApp extends ConsumerWidget {
     final darkTheme = ref.watch(darkThemeProvider);
     final themeMode = ref.watch(themeModeProvider);
 
+    // Home-screen widgets use the app's theme and currency.
+    ref
+      ..listen(
+        themePreferencesProvider,
+        (_, __) => HomeWidgetService().updateWidgetData(),
+      )
+      ..listen(
+        displayCurrencyProvider,
+        (_, currency) =>
+            HomeWidgetService().updateWidgetData(displayCurrency: currency),
+      )
+      // Amounts in other currencies are wrong until the rates are in.
+      ..listen(exchangeRatesProvider, (_, rates) {
+        if (rates.hasValue) HomeWidgetService().updateWidgetData();
+      });
+
     // First-run gate: show the theme-picker onboarding until it's completed.
     final onboardingComplete = ref.watch(
       preferencesProvider.select((p) => p.onboardingComplete),
     );
 
-    return MaterialApp(
-      title: AppConstants.appName,
-      debugShowCheckedModeBanner: false,
-      scaffoldMessengerKey: rootScaffoldMessengerKey,
-      navigatorKey: rootNavigatorKey,
+    return DayWatcher(
+      child: MaterialApp(
+        title: AppConstants.appName,
+        debugShowCheckedModeBanner: false,
+        scaffoldMessengerKey: rootScaffoldMessengerKey,
+        navigatorKey: rootNavigatorKey,
 
-      // Theme configuration from providers
-      theme: lightTheme,
-      darkTheme: darkTheme,
-      themeMode: themeMode,
+        // Theme configuration from providers
+        theme: lightTheme,
+        darkTheme: darkTheme,
+        themeMode: themeMode,
 
-      // First-run onboarding (theme picker) → then the main navigation.
-      home: onboardingComplete
-          ? const MainNavigation()
-          : const OnboardingScreen(),
+        // First-run onboarding (theme picker) → then the main navigation.
+        home: onboardingComplete
+            ? const MainNavigation()
+            : const OnboardingScreen(),
+      ),
     );
   }
 }

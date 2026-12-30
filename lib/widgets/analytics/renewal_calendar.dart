@@ -9,8 +9,12 @@ import '../../models/subscription.dart';
 import '../../providers/credit_card_providers.dart';
 import '../../providers/currency_providers.dart';
 import '../../providers/subscription_providers.dart';
+import '../../providers/today_provider.dart';
 import '../../theme/app_tokens.dart';
+import '../../utils/adaptive.dart';
+import '../../utils/billing_cycle.dart';
 import '../../utils/card_dates.dart';
+import '../../utils/spend_history.dart';
 
 /// A calendar widget showing subscription renewals as a heatmap
 class RenewalCalendar extends ConsumerStatefulWidget {
@@ -21,13 +25,13 @@ class RenewalCalendar extends ConsumerStatefulWidget {
 }
 
 class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
-  CalendarFormat _calendarFormat = CalendarFormat.month;
   DateTime _focusedDay = clock.now();
   DateTime? _selectedDay;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final today = ref.watch(todayProvider);
     final subscriptionsAsync = ref.watch(subscriptionProvider);
 
     final cards = ref.watch(creditCardsProvider);
@@ -35,11 +39,26 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
     return subscriptionsAsync.when(
       data: (subscriptions) {
         // Build renewal map for the calendar
-        final renewalMap = _buildRenewalMap(subscriptions);
-        final cardDueMap = _buildCardDueMap(cards);
+        final now = clock.now();
+        final firstDay = addCalendarDays(now, -365);
+        final lastDay = addCalendarDays(now, 365);
+        // The first day moves on with the date.
+        if (_focusedDay.isBefore(firstDay)) _focusedDay = firstDay;
+        final bills = _billsByDay(
+          [...subscriptions, ...ref.watch(datedArchivedProvider)],
+          firstDay,
+          lastDay,
+        );
+        final renewalMap = _totalsByDay(bills);
+        final cardDueMap = _buildCardDueMap(cards, firstDay, lastDay);
         final selectedDayRenewals = _selectedDay != null
-            ? _getRenewalsForDay(_selectedDay!, subscriptions)
-            : <Subscription>[];
+            ? bills[DateTime(
+                  _selectedDay!.year,
+                  _selectedDay!.month,
+                  _selectedDay!.day,
+                )] ??
+                const <Subscription>[]
+            : const <Subscription>[];
         final selectedDayCardsDue = _selectedDay != null
             ? cardDueMap[DateTime(
                   _selectedDay!.year,
@@ -62,23 +81,22 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
                 ),
               ),
               child: TableCalendar(
-                firstDay: clock.now().subtract(const Duration(days: 365)),
-                lastDay: clock.now().add(const Duration(days: 365)),
+                // It keeps its page by number, counted from the first day.
+                key: ValueKey(today),
+                firstDay: firstDay,
+                lastDay: lastDay,
                 // TableCalendar defaults "today" to its own DateTime.now(),
                 // bypassing the injectable clock — pin it or goldens rot.
-                currentDay: clock.now(),
+                currentDay: now,
                 focusedDay: _focusedDay,
-                calendarFormat: _calendarFormat,
+                // Swiping up and down is for the page: here it would shrink
+                // the month to a week.
+                availableGestures: AvailableGestures.horizontalSwipe,
                 selectedDayPredicate: (day) => isSameDay(_selectedDay, day),
                 onDaySelected: (selectedDay, focusedDay) {
                   setState(() {
                     _selectedDay = selectedDay;
                     _focusedDay = focusedDay;
-                  });
-                },
-                onFormatChanged: (format) {
-                  setState(() {
-                    _calendarFormat = format;
                   });
                 },
                 onPageChanged: (focusedDay) {
@@ -135,13 +153,14 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
                     color: theme.colorScheme.onSurface,
                   ),
                 ),
+                daysOfWeekHeight: 16 * textScaleOf(context),
                 daysOfWeekStyle: DaysOfWeekStyle(
                   weekdayStyle: theme.textTheme.labelSmall!.copyWith(
                     color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     fontWeight: FontWeight.w600,
                   ),
                   weekendStyle: theme.textTheme.labelSmall!.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -178,7 +197,8 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
                 ),
               ),
               const SizedBox(height: 12),
-              ...selectedDayRenewals.map((sub) => _buildRenewalTile(context, sub)),
+              for (final sub in selectedDayRenewals)
+                _buildRenewalTile(context, sub, _selectedDay!),
             ] else if (_selectedDay != null &&
                 selectedDayCardsDue.isEmpty) ...[
               const SizedBox(height: 20),
@@ -241,11 +261,11 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
                 : Colors.transparent;
 
     final textColor = isSelected
-        ? theme.colorScheme.surface
-        : isOutside
-            ? theme.colorScheme.onSurface.withValues(alpha: 0.3)
-            : intensity >= 3
-                ? Colors.white
+        ? theme.colorScheme.onPrimary
+        : intensity > 0 && !isToday
+            ? readableOn(heatmapColors[intensity])
+            : isOutside
+                ? theme.colorScheme.onSurface.withValues(alpha: 0.3)
                 : theme.colorScheme.onSurface;
 
     return Container(
@@ -327,8 +347,13 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
     );
   }
 
-  Widget _buildRenewalTile(BuildContext context, Subscription sub) {
+  Widget _buildRenewalTile(
+    BuildContext context,
+    Subscription sub,
+    DateTime day,
+  ) {
     final theme = Theme.of(context);
+    final charge = priceOn(sub, DateTime(day.year, day.month, day.day));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -397,7 +422,9 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
             ),
           ),
           Text(
-            sub.formatAmount(sub.chargePerRenewal),
+            ref
+                .read(currencyServiceProvider)
+                .formatAmount(charge.price, charge.currency),
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.bold,
               color: AppTokens.of(context).danger,
@@ -412,118 +439,119 @@ class _RenewalCalendarState extends ConsumerState<RenewalCalendar> {
     final theme = Theme.of(context);
     final heatmapColors = AppTokens.of(context).heatmapColors;
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          'Less',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+    final label = theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+    );
+
+    return Center(
+      child: Wrap(
+        spacing: 16,
+        runSpacing: 4,
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Less', style: label),
+              const SizedBox(width: 8),
+              for (final (index, color) in heatmapColors.take(5).indexed)
+                Container(
+                  width: 16,
+                  height: 16,
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(4),
+                    border: index == 0
+                        ? Border.all(
+                            color: theme.colorScheme.outline
+                                .withValues(alpha: 0.2),
+                          )
+                        : null,
+                  ),
+                ),
+              const SizedBox(width: 8),
+              Text('More', style: label),
+            ],
           ),
-        ),
-        const SizedBox(width: 8),
-        ...List.generate(5, (index) {
-          return Container(
-            width: 16,
-            height: 16,
-            margin: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(
-              color: heatmapColors[index],
-              borderRadius: BorderRadius.circular(4),
-              border: index == 0
-                  ? Border.all(
-                      color: theme.colorScheme.outline.withValues(alpha: 0.2),
-                    )
-                  : null,
-            ),
-          );
-        }),
-        const SizedBox(width: 8),
-        Text(
-          'More',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.tertiary,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text('Card due', style: label),
+            ],
           ),
-        ),
-        const SizedBox(width: 16),
-        Container(
-          width: 5,
-          height: 5,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.tertiary,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          'Card due',
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  /// Build a map of dates to total renewal amounts for the next 12 months.
-  /// Uses the model's cycle-accurate projection (custom cycles advance by
-  /// their customDays, not by "+1 month"). Amounts are converted to the
-  /// display currency so the heatmap intensity thresholds mean one thing —
-  /// raw mixed-currency sums made a ₹649 sub look like a $649 spike.
-  Map<DateTime, double> _buildRenewalMap(List<Subscription> subscriptions) {
-    final Map<DateTime, double> renewalMap = {};
-    final endDate = clock.now().add(const Duration(days: 365));
-    final displayCurrency = ref.read(displayCurrencyProvider);
-    final rates = ref.read(exchangeRatesProvider).value;
-    final currencyService = ref.read(currencyServiceProvider);
-
+  /// The subs billing on each day from [firstDay] through [lastDay], past
+  /// bills included.
+  Map<DateTime, List<Subscription>> _billsByDay(
+    List<Subscription> subscriptions,
+    DateTime firstDay,
+    DateTime lastDay,
+  ) {
+    final bills = <DateTime, List<Subscription>>{};
     for (final sub in subscriptions) {
-      final converted = currencyService.convert(
-        amount: sub.chargePerRenewal,
-        from: sub.currency,
-        to: displayCurrency,
-        rates: rates,
-      );
-      for (final renewal in sub.upcomingRenewals(endDate)) {
-        final normalizedDate =
-            DateTime(renewal.year, renewal.month, renewal.day);
-        renewalMap[normalizedDate] =
-            (renewalMap[normalizedDate] ?? 0) + converted;
+      for (final date in billedDates(sub, firstDay, lastDay)) {
+        (bills[date] ??= []).add(sub);
       }
     }
-
-    return renewalMap;
+    return bills;
   }
 
-  /// Map each card's projected payment-due dates over the next year to the
-  /// cards due that day. Days past a short month's end clamp to its last
-  /// day, matching the card's own due-date math.
+  /// What each day costs. Amounts are converted to the display currency so
+  /// the heatmap intensity thresholds mean one thing: raw mixed-currency sums
+  /// made a ₹649 sub look like a $649 spike.
+  Map<DateTime, double> _totalsByDay(Map<DateTime, List<Subscription>> bills) {
+    final displayCurrency = ref.watch(displayCurrencyProvider);
+    final rates = ref.watch(exchangeRatesProvider).value;
+    final currencyService = ref.read(currencyServiceProvider);
+
+    return bills.map((date, subs) {
+      var total = 0.0;
+      for (final sub in subs) {
+        final charge = priceOn(sub, date);
+        total += currencyService.convert(
+          amount: charge.price,
+          from: charge.currency,
+          to: displayCurrency,
+          rates: rates,
+        );
+      }
+      return MapEntry(date, total);
+    });
+  }
+
+  /// Map each card's payment-due dates to the cards due that day, from the
+  /// month the card was added. Days past a short month's end clamp to its
+  /// last day, matching the card's own due-date math.
   Map<DateTime, List<CreditCardInfo>> _buildCardDueMap(
     List<CreditCardInfo> cards,
+    DateTime firstDay,
+    DateTime lastDay,
   ) {
     final map = <DateTime, List<CreditCardInfo>>{};
-    final now = clock.now();
-    final endDate = now.add(const Duration(days: 365));
-
     for (final card in cards) {
-      for (final due in occurrencesInRange(card.dueDay, now, endDate)) {
+      final added = DateTime(card.createdAt.year, card.createdAt.month);
+      final from = added.isAfter(firstDay) ? added : firstDay;
+      // occurrencesInRange starts after the day it is given.
+      for (final due
+          in occurrencesInRange(card.dueDay, addCalendarDays(from, -1), lastDay)) {
         (map[due] ??= []).add(card);
       }
     }
     return map;
-  }
-
-  /// Get renewals for a specific day
-  List<Subscription> _getRenewalsForDay(DateTime day, List<Subscription> subscriptions) {
-    final normalizedDay = DateTime(day.year, day.month, day.day);
-    final endDate = clock.now().add(const Duration(days: 365));
-
-    return subscriptions.where((sub) {
-      return sub.upcomingRenewals(endDate).any(
-            (renewal) =>
-                DateTime(renewal.year, renewal.month, renewal.day) ==
-                normalizedDay,
-          );
-    }).toList();
   }
 }

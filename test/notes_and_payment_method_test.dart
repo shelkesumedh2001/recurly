@@ -4,22 +4,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/models/credit_card.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/providers/auth_providers.dart';
-import 'package:recurly/providers/subscription_providers.dart';
-import 'package:recurly/services/budget_service.dart';
-import 'package:recurly/services/credit_card_service.dart';
-import 'package:recurly/services/currency_service.dart';
-import 'package:recurly/services/custom_category_service.dart';
-import 'package:recurly/services/database_service.dart';
-import 'package:recurly/services/notification_service.dart';
-import 'package:recurly/services/preferences_service.dart';
-import 'package:recurly/utils/payment_methods.dart';
-import 'package:recurly/utils/split_copies.dart';
-import 'package:recurly/widgets/add_subscription_sheet.dart';
-import 'package:recurly/widgets/subscription_card.dart';
+import 'package:monthglass/models/credit_card.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/subscription_providers.dart';
+import 'package:monthglass/services/budget_service.dart';
+import 'package:monthglass/services/credit_card_service.dart';
+import 'package:monthglass/services/currency_service.dart';
+import 'package:monthglass/services/custom_category_service.dart';
+import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/services/notification_service.dart';
+import 'package:monthglass/services/preferences_service.dart';
+import 'package:monthglass/utils/payment_methods.dart';
+import 'package:monthglass/utils/split_copies.dart';
+import 'package:monthglass/widgets/add_subscription_sheet.dart';
+import 'package:monthglass/widgets/subscription_card.dart';
 
 /// Records what the sheet saves instead of writing it.
 class _RecordingNotifier extends SubscriptionNotifier {
@@ -27,7 +27,11 @@ class _RecordingNotifier extends SubscriptionNotifier {
   Subscription? saved;
 
   @override
-  Future<void> updateSubscription(Subscription subscription) async =>
+  Future<void> updateSubscription(
+    Subscription subscription, {
+    bool? sharedWithAll,
+    Subscription? before,
+  }) async =>
       saved = subscription;
 }
 
@@ -56,7 +60,7 @@ void main() {
   late CreditCardInfo card;
 
   setUpAll(() async {
-    tempDir = await Directory.systemTemp.createTemp('recurly_payment_');
+    tempDir = await Directory.systemTemp.createTemp('monthglass_payment_');
     Hive.init(tempDir.path);
     DatabaseService.registerAdapters();
     DatabaseService().debugSetSubscriptionsBox(

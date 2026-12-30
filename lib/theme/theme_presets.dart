@@ -16,6 +16,7 @@ class ThemePreset {
     required this.textColor,
     required this.subtextColor,
     this.chartColors = defaultChartColors,
+    this.widgetAccent,
     this.isSystem = false,
     this.isPremium = false,
   });
@@ -45,6 +46,10 @@ class ThemePreset {
 
   /// Categorical chart palette tuned to this preset's hue family.
   final List<Color> chartColors;
+
+  /// Accent for the home-screen widgets when it differs from [accentColor]
+  /// (which also has to work as a text colour).
+  final Color? widgetAccent;
   final bool isSystem;
   final bool isPremium;
 
@@ -53,6 +58,9 @@ class ThemePreset {
     switch (id) {
       case 'system':
         return Icons.brightness_auto;
+      case 'monthglass':
+      case 'monthglass_light':
+        return Icons.hourglass_bottom;
       case 'light':
         return Icons.light_mode;
       case 'dark_warm':
@@ -92,6 +100,40 @@ class ThemePresets {
     isSystem: true,
   );
 
+  // === MONTHGLASS (the app icon's colours) ===
+  static const monthglass = ThemePreset(
+    id: 'monthglass',
+    name: 'Monthglass',
+    description: 'Amber on deep pine',
+    brightness: Brightness.dark,
+    backgroundColor: Color(0xFF0C2F2E),
+    cardColor: Color(0xFF133E3C),
+    accentColor: Color(0xFFF5B133),
+    expenseColor: Color(0xFFFF7A66),
+    incomeColor: Color(0xFF6FCF97),
+    warningColor: Color(0xFFFFD27A),
+    textColor: Color(0xFFFBF3E4),
+    subtextColor: Color(0xFF9DB5AF),
+  );
+
+  static const monthglassLight = ThemePreset(
+    id: 'monthglass_light',
+    name: 'Monthglass Light',
+    description: 'Pine and amber on cream',
+    brightness: Brightness.light,
+    backgroundColor: Color(0xFFFBF6EC),
+    cardColor: Color(0xFFFFFFFF),
+    // Amber is unreadable as text on cream, so pine leads here and the
+    // widgets keep the amber.
+    accentColor: Color(0xFF12615C),
+    widgetAccent: Color(0xFFF5B133),
+    expenseColor: Color(0xFFB23A25),
+    incomeColor: Color(0xFF1F7040),
+    warningColor: Color(0xFF8F5200),
+    textColor: Color(0xFF0B2625),
+    subtextColor: Color(0xFF5F6F6C),
+  );
+
   // === LIGHT THEME ===
   static const light = ThemePreset(
     id: 'light',
@@ -100,10 +142,13 @@ class ThemePresets {
     brightness: Brightness.light,
     backgroundColor: Color(0xFFFAF8F5),
     cardColor: Color(0xFFFFFFFF),
-    accentColor: Color(0xFFF4A089),
-    expenseColor: Color(0xFFE74C3C),
-    incomeColor: Color(0xFF48A868),
-    warningColor: Color(0xFFFF9800),
+    // Peach is unreadable as text on white, so a deeper terracotta leads
+    // here and the widgets keep the peach.
+    accentColor: Color(0xFFA0452A),
+    widgetAccent: Color(0xFFF4A089),
+    expenseColor: Color(0xFFB23A25),
+    incomeColor: Color(0xFF1F7040),
+    warningColor: Color(0xFF8F5200),
     textColor: Color(0xFF1A1514),
     subtextColor: Color(0xFF6B6866),
   );
@@ -241,6 +286,8 @@ class ThemePresets {
     darkWarm,
     darkCool,
     amoled,
+    monthglass,
+    monthglassLight,
     sunset,
     ocean,
     forest,

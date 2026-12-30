@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,23 +10,30 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/budget.dart';
 import '../models/exchange_rate.dart';
 import '../models/sync_status.dart';
+import '../providers/app_icon_providers.dart';
 import '../providers/auth_providers.dart';
 import '../providers/budget_providers.dart';
 import '../providers/category_providers.dart';
 import '../providers/credit_card_providers.dart';
 import '../providers/currency_providers.dart';
 import '../providers/household_providers.dart';
+import '../providers/preferences_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../providers/sync_providers.dart';
 import '../providers/theme_providers.dart';
+import '../services/account_ledger.dart';
 import '../services/backup_service.dart';
+import '../services/budget_service.dart';
 import '../services/credit_card_service.dart';
+import '../services/custom_category_service.dart';
 import '../services/database_service.dart';
 import '../services/notification_service.dart';
-import '../services/preferences_service.dart';
+import '../services/split_service.dart';
+import '../services/sync_queue.dart';
 import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
 import '../utils/changelog.dart';
+import '../widgets/app_icon_picker.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/common/app_dialogs.dart';
 import '../widgets/common/section_header.dart';
@@ -84,6 +91,14 @@ class SettingsScreen extends ConsumerWidget {
                 );
               },
             ),
+            if (defaultTargetPlatform == TargetPlatform.android)
+              SettingsTile(
+                icon: Icons.apps_rounded,
+                title: 'App icon',
+                subtitle:
+                    ref.watch(appIconProvider).valueOrNull?.label ?? 'Choose an icon',
+                onTap: () => showAppIconPicker(context),
+              ),
             SettingsTile(
               icon: Icons.notifications_outlined,
               title: 'Notifications',
@@ -123,7 +138,7 @@ class SettingsScreen extends ConsumerWidget {
             SettingsTile(
               icon: Icons.settings_backup_restore_rounded,
               title: 'Restore',
-              subtitle: 'Import a Recurly backup file',
+              subtitle: 'Import a Monthglass backup file',
               onTap: () => _restore(context, ref),
             ),
             SettingsTile(
@@ -165,12 +180,12 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () async {
                 // Pre-fill diagnostics so reports are actionable without a
                 // back-and-forth (app build, OS, sub count).
-                final diagnostics = 'App: Recurly $kAppBuild\n'
+                final diagnostics = 'App: Monthglass $kAppBuild\n'
                     'OS: Android ${Platform.operatingSystemVersion}\n'
                     'Subscriptions: ${DatabaseService().getActiveSubscriptionCount()} active\n';
                 final uri = Uri.parse(
                   'mailto:shelkesumedh2001@gmail.com'
-                  '?subject=${Uri.encodeComponent('Recurly Bug Report ($kAppBuild)')}'
+                  '?subject=${Uri.encodeComponent('Monthglass Bug Report ($kAppBuild)')}'
                   '&body=${Uri.encodeComponent('Describe the bug:\n\n\nSteps to reproduce:\n1. \n2. \n3. \n\nExpected behavior:\n\n\n--- Diagnostics (please keep) ---\n$diagnostics')}',
                 );
                 try {
@@ -235,14 +250,7 @@ class SettingsScreen extends ConsumerWidget {
 
     // Restored subs need reminders; best-effort.
     try {
-      final prefs = PreferencesService().getPreferences();
-      if (prefs.notificationsEnabled) {
-        await NotificationService().rescheduleAllNotifications(
-          DatabaseService().getActiveSubscriptions(),
-          prefs,
-          cards: CreditCardService().getAllCards(),
-        );
-      }
+      await NotificationService().rescheduleAllNotifications();
     } catch (_) {}
 
     // Signed-in users: push the restored data (updatedAt was bumped, so
@@ -254,9 +262,16 @@ class SettingsScreen extends ConsumerWidget {
 
     // On a new phone nothing has asked for notification permission yet, and
     // without it the reminders scheduled above would never show.
-    final next = soonestRenewal(DatabaseService().getActiveSubscriptions());
+    final next = soonestRenewal(
+      DatabaseService().getActiveSubscriptions(),
+      ref.read(preferencesProvider),
+    );
     if (next != null && context.mounted) {
       await maybeShowNotificationPrimer(context, ref, next);
+    }
+    final card = soonestDue(CreditCardService().getAllCards());
+    if (next == null && card != null && context.mounted) {
+      await maybeShowCardNotificationPrimer(context, ref, card);
     }
 
     // Last, so the message doesn't cover the prompt's buttons.
@@ -265,16 +280,20 @@ class SettingsScreen extends ConsumerWidget {
 
   Widget _buildBudgetCard(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final settings = ref.watch(budgetSettingsProvider);
+    final (:settings, :converted) = ref.watch(displayBudgetProvider);
     final status = ref.watch(budgetStatusProvider);
     final displayCurrency = ref.watch(displayCurrencyProvider);
-    final currencySymbol = CurrencyInfo.getSymbol(displayCurrency);
 
     String subtitle;
     Widget? trailing;
 
-    if (settings.hasBudget) {
-      subtitle = '$currencySymbol${settings.overallMonthlyBudget!.toStringAsFixed(0)}/month';
+    if (settings.hasBudget && !converted) {
+      subtitle = 'Waiting for exchange rates';
+    } else if (settings.hasBudget) {
+      final limit = ref
+          .watch(currencyServiceProvider)
+          .formatAmount(settings.overallMonthlyBudget!, displayCurrency);
+      subtitle = '$limit/month';
       if (status == BudgetStatus.warning || status == BudgetStatus.exceeded) {
         trailing = Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -472,9 +491,10 @@ class SettingsScreen extends ConsumerWidget {
 
     if (isSignedIn) {
       final profile = profileAsync.value;
+      final name = profile?.displayName.trim() ?? '';
       return SettingsTile(
         icon: Icons.person,
-        title: profile?.displayName ?? 'Profile',
+        title: name.isEmpty ? 'Profile' : name,
         subtitle: profile?.email ?? 'Signed in',
         onTap: () {
           Navigator.push(
@@ -597,6 +617,9 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   void _showClearDataDialog(BuildContext context, WidgetRef ref) {
+    final signedIn = ref.read(currentFirebaseUserProvider) != null;
+    // Signed out, the cloud can't be cleared.
+    final keepsCloud = !signedIn && AccountLedger().dataOwner != null;
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -610,10 +633,20 @@ class SettingsScreen extends ConsumerWidget {
               const Text('This will permanently delete:'),
               const SizedBox(height: 12),
               _buildBullet(theme, 'All your subscriptions'),
-              _buildBullet(theme, 'Cloud synced data'),
-              _buildBullet(theme, 'Split proposals'),
+              _buildBullet(theme, 'Credit cards, budgets and your categories'),
+              if (signedIn) ...[
+                _buildBullet(theme, 'Cloud synced data'),
+                _buildBullet(theme, 'Splits and split proposals'),
+              ],
               _buildBullet(theme, 'Scheduled notifications'),
               const SizedBox(height: 12),
+              if (keepsCloud) ...[
+                const Text(
+                  'What is saved in your account stays there. Sign in first '
+                  'to delete that too.',
+                ),
+                const SizedBox(height: 12),
+              ],
               Text(
                 'This action cannot be undone.',
                 style: TextStyle(
@@ -690,50 +723,42 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _clearAllData(BuildContext context, WidgetRef ref) async {
+    final uid = ref.read(currentFirebaseUserProvider)?.uid;
+    final sync = SyncService();
     try {
-      final db = DatabaseService();
-      final notificationService = NotificationService();
-
-      // Cancel all notifications
-      await notificationService.cancelAllNotifications();
-
-      // Delete from Firestore if signed in
-      final user = ref.read(currentFirebaseUserProvider);
-      if (user != null) {
-        final firestore = FirebaseFirestore.instance;
-        final subsSnapshot = await firestore
-            .collection('users')
-            .doc(user.uid)
-            .collection('subscriptions')
-            .get();
-        for (final doc in subsSnapshot.docs) {
-          await doc.reference.delete();
+      // Sync would answer every delete with one of its own, or bring back
+      // what isn't deleted yet.
+      sync.dispose();
+      try {
+        // The cloud first: if that fails, nothing is lost on this device.
+        if (uid != null) {
+          // Or the split sync would bring back my copies of them.
+          await SplitService().leaveAllSplits(uid);
+          await sync.deleteCloudData(uid, forGood: false);
         }
 
-        // Also clear split proposals
-        final proposalsSnapshot = await firestore
-            .collection('users')
-            .doc(user.uid)
-            .collection('split_proposals')
-            .get();
-        for (final doc in proposalsSnapshot.docs) {
-          await doc.reference.delete();
+        await DatabaseService().deleteAllSubscriptions();
+        await CreditCardService().deleteAll();
+        await CustomCategoryService().deleteAll();
+        await BudgetService().saveSettings(BudgetSettings());
+        if (uid != null) {
+          await SyncQueue().removeAllFor(uid);
+        } else if (AccountLedger().dataOwner case final owner?) {
+          await SyncQueue().cancelPushes(owner);
+        }
+      } finally {
+        if (uid != null) {
+          await sync.initialize(uid);
+          ref.invalidate(householdSyncProvider);
         }
       }
 
-      // Clear local Hive data
-      await db.deleteAllSubscriptions();
-
-      // Dispose sync listeners so they don't re-add deleted subs
-      SyncService().dispose();
-
-      // Re-initialize sync if signed in
-      if (user != null) {
-        await SyncService().initialize(user.uid);
-      }
-
-      // Reload UI
-      unawaited(ref.read(subscriptionProvider.notifier).loadSubscriptions());
+      await ref.read(subscriptionProvider.notifier).loadSubscriptions();
+      ref
+        ..invalidate(customCategoriesProvider)
+        ..invalidate(creditCardsProvider)
+        ..invalidate(budgetSettingsProvider);
+      await NotificationService().rescheduleAllNotifications();
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

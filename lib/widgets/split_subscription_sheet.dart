@@ -7,9 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/subscription.dart';
 import '../providers/auth_providers.dart';
 import '../providers/household_providers.dart';
-import '../providers/preferences_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../services/split_service.dart';
+import '../utils/error_text.dart';
 import '../utils/money.dart';
 import '../utils/split_copies.dart';
 import 'app_toast.dart';
@@ -494,19 +494,10 @@ class _SplitSubscriptionSheetState
     if (user == null) return;
 
     await _run(
-      () async {
-        await SplitService().removeSplit(
-          ownerUid: user.uid,
-          subId: widget.subscription.id,
-        );
-        // "Only what I split": this sub goes private again — only this
-        // one; others the user chose to show stay visible.
-        if (!ref.read(preferencesProvider).householdShareAll) {
-          await ref
-              .read(subscriptionProvider.notifier)
-              .setHouseholdVisible(widget.subscription.id, visible: false);
-        }
-      },
+      () => SplitService().removeSplit(
+        ownerUid: user.uid,
+        subId: widget.subscription.id,
+      ),
       done: 'Stopped splitting ${widget.subscription.name}',
     );
   }
@@ -515,18 +506,20 @@ class _SplitSubscriptionSheetState
   /// overlay): a SnackBar lands on the Scaffold *behind* this sheet, which
   /// is how failures used to vanish silently.
   Future<void> _run(Future<void> Function() action, {required String done}) async {
+    // Read now: the sheet can be closed before this is done.
+    final subscriptions = ref.read(subscriptionProvider.notifier);
     setState(() => _isLoading = true);
     try {
       await action();
       // Reload subscriptions so the split icon updates immediately
-      unawaited(ref.read(subscriptionProvider.notifier).loadSubscriptions());
+      unawaited(subscriptions.loadSubscriptions());
       if (mounted) Navigator.pop(context);
       showAppToast(done);
     } catch (e) {
       debugPrint('Split change failed: $e');
       showAppToast(
-        e is TimeoutException
-            ? "Couldn't reach the server. Check your connection and try again."
+        isConnectionError(e)
+            ? errorText(e)
             : "Couldn't update the split. Try again.",
       );
     } finally {

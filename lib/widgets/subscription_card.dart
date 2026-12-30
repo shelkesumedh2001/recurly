@@ -11,6 +11,7 @@ import '../providers/credit_card_providers.dart';
 import '../providers/household_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../theme/app_tokens.dart';
+import '../utils/adaptive.dart';
 import '../utils/payment_methods.dart';
 import '../utils/split_copies.dart';
 import 'add_subscription_sheet.dart';
@@ -104,6 +105,50 @@ class SubscriptionCard extends ConsumerWidget {
 
   Widget _buildCardContent(BuildContext context, WidgetRef ref, ThemeData theme,
       Color urgencyColor,) {
+    // Otherwise the badge leaves no room for the name.
+    final largeText = isLargeText(context);
+    final trialBadge = subscription.isFreeTrial
+        ? TrialBadge(subscription: subscription, compact: true)
+        : null;
+    final priceBelow = textScaleOf(context) > 1.5;
+    final price = Column(
+      crossAxisAlignment:
+          priceBelow ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+      children: [
+        Text(
+          // An ended trial is billed at its post-trial price
+          // (formattedPrice already says so) — no "FREE".
+          _inTrial && subscription.price == 0
+              ? 'FREE'
+              : subscription.formattedPrice,
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.5,
+            color: _inTrial ? theme.colorScheme.primary : null,
+          ),
+        ),
+        const SizedBox(height: 2),
+        if (_inTrial && subscription.priceAfterTrial != null)
+          Text(
+            '${subscription.formatAmount(subscription.priceAfterTrial!)} after',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurface
+                  .withValues(alpha: 0.6),
+              fontWeight: FontWeight.w500,
+            ),
+          )
+        else
+          Text(
+            subscription.billingCycle.displayName.toLowerCase(),
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurface
+                  .withValues(alpha: 0.6),
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+      ],
+    );
+
     return Container(
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
@@ -158,19 +203,19 @@ class SubscriptionCard extends ConsumerWidget {
                                 fontWeight: FontWeight.w600,
                                 letterSpacing: -0.2,
                               ),
-                              maxLines: 1,
+                              maxLines: largeText ? 2 : 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          if (subscription.isFreeTrial) ...[
+                          if (trialBadge != null && !largeText) ...[
                             const SizedBox(width: 8),
-                            TrialBadge(
-                                subscription: subscription, compact: true,),
+                            trialBadge,
                           ],
                           if (_hasSplit() || _isSplitCopy(ref)) ...[
                             const SizedBox(width: 6),
                             Icon(
                               Icons.call_split,
+                              semanticLabel: 'Split',
                               size: 16,
                               color: theme.colorScheme.primary
                                   .withValues(alpha: 0.6),
@@ -178,6 +223,10 @@ class SubscriptionCard extends ConsumerWidget {
                           ],
                         ],
                       ),
+                      if (trialBadge != null && largeText) ...[
+                        const SizedBox(height: 6),
+                        trialBadge,
+                      ],
                       const SizedBox(height: 6),
                       Row(
                         children: [
@@ -200,55 +249,24 @@ class SubscriptionCard extends ConsumerWidget {
                                     .withValues(alpha: 0.6),
                                 fontWeight: FontWeight.w500,
                               ),
-                              maxLines: 1,
+                              maxLines: largeText ? 2 : 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],
                       ),
+                      if (priceBelow) ...[
+                        const SizedBox(height: 8),
+                        price,
+                      ],
                     ],
                   ),
                 ),
 
-                const SizedBox(width: 12),
-
-                // Price
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      // An ended trial is billed at its post-trial price
-                      // (formattedPrice already says so) — no "FREE".
-                      _inTrial && subscription.price == 0
-                          ? 'FREE'
-                          : subscription.formattedPrice,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.5,
-                        color: _inTrial ? theme.colorScheme.primary : null,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    if (_inTrial && subscription.priceAfterTrial != null)
-                      Text(
-                        '${subscription.formatAmount(subscription.priceAfterTrial!)} after',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurface
-                              .withValues(alpha: 0.5),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      )
-                    else
-                      Text(
-                        subscription.billingCycle.displayName.toLowerCase(),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurface
-                              .withValues(alpha: 0.5),
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                  ],
-                ),
+                if (!priceBelow) ...[
+                  const SizedBox(width: 12),
+                  price,
+                ],
               ],
             ),
           ),
@@ -330,14 +348,30 @@ class SubscriptionCard extends ConsumerWidget {
   /// My copy of a sub my partner owns and splits with me (priced at my
   /// share already).
   bool _isSplitCopy(WidgetRef ref) {
-    final uid = ref.read(currentFirebaseUserProvider)?.uid;
+    // Their own record, shown in the household list, isn't a copy.
+    if (isPartnerSub) return false;
+    final uid = ref.read(localDataUidProvider);
     final owner = subscription.ownerUid;
     return owner != null && uid != null && owner != uid;
   }
 
+  /// What I pay per bill of this split sub, or null when it is someone
+  /// else's and I'm not part of the split.
+  double? _myShareAmount(WidgetRef ref) {
+    if (!isPartnerSub) {
+      return ownerShareAmount(subscription.currentPrice, subscription.splitWith);
+    }
+    final uid = ref.read(currentFirebaseUserProvider)?.uid;
+    final share = uid == null ? null : acceptedShareFor(subscription, uid);
+    return share == null ? null : subscription.currentPrice * share;
+  }
+
   /// "Sam 50%" / "Sam 33%, Alex 33% · waiting for Alex".
   String _splitSummary(WidgetRef ref) {
-    final nameOf = ref.read(memberNameProvider);
+    final memberName = ref.read(memberNameProvider);
+    final myUid = ref.read(currentFirebaseUserProvider)?.uid;
+    String nameOf(String? uid) =>
+        uid != null && uid == myUid ? 'You' : memberName(uid);
     final entries = subscription.splitWith ?? const <Map<String, dynamic>>[];
     String pct(Object? p) => p is num ? '${p.round()}%' : '';
     final parts = [
@@ -388,6 +422,7 @@ class SubscriptionCard extends ConsumerWidget {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (context) => AddSubscriptionSheet(subscription: subscription),
     );
@@ -403,6 +438,10 @@ class SubscriptionCard extends ConsumerWidget {
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (context) {
+        final renewalPill = _RenewalPill(
+          days: subscription.daysUntilRenewal,
+          color: urgencyColor,
+        );
         return Container(
           margin: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -457,14 +496,17 @@ class SubscriptionCard extends ConsumerWidget {
                                     .withValues(alpha: 0.6),
                               ),
                             ),
+                            if (isLargeText(context)) ...[
+                              const SizedBox(height: 8),
+                              renewalPill,
+                            ],
                           ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      _RenewalPill(
-                        days: subscription.daysUntilRenewal,
-                        color: urgencyColor,
-                      ),
+                      if (!isLargeText(context)) ...[
+                        const SizedBox(width: 12),
+                        renewalPill,
+                      ],
                     ],
                   ),
                   const SizedBox(height: 24),
@@ -533,15 +575,8 @@ class SubscriptionCard extends ConsumerWidget {
                     )
                   else if (_hasSplit()) ...[
                     DetailRow('Split', _splitSummary(ref)),
-                    DetailRow(
-                      'Your share',
-                      subscription.formatAmount(
-                        ownerShareAmount(
-                          subscription.currentPrice,
-                          subscription.splitWith,
-                        ),
-                      ),
-                    ),
+                    if (_myShareAmount(ref) case final share?)
+                      DetailRow('Your share', subscription.formatAmount(share)),
                   ],
 
                   if (subscription.notes?.trim().isNotEmpty ?? false) ...[
@@ -761,12 +796,16 @@ class _SwipeHintBarState extends State<_SwipeHintBar>
         opacity: _opacity,
         child: Padding(
           padding: const EdgeInsets.only(top: 6, bottom: 2, left: 8, right: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('\u2190 swipe to edit', style: hintStyle),
-              Text('swipe to delete \u2192', style: hintStyle),
-            ],
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 12,
+              children: [
+                Text('\u2190 swipe to delete', style: hintStyle),
+                Text('swipe to edit \u2192', style: hintStyle),
+              ],
+            ),
           ),
         ),
       ),

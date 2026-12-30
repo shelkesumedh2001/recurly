@@ -4,24 +4,26 @@ import 'package:firebase_core_platform_interface/test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/budget.dart';
-import 'package:recurly/models/credit_card.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/models/theme_preferences.dart';
-import 'package:recurly/providers/auth_providers.dart';
-import 'package:recurly/providers/credit_card_providers.dart';
-import 'package:recurly/providers/subscription_providers.dart';
-import 'package:recurly/services/credit_card_service.dart';
-import 'package:recurly/services/database_service.dart';
-import 'package:recurly/services/notification_service.dart';
-import 'package:recurly/services/theme_service.dart';
-import 'package:recurly/theme/theme_presets.dart';
-import 'package:recurly/widgets/analytics/renewal_calendar.dart';
-import 'package:recurly/widgets/budget/budget_progress_bar.dart';
-import 'package:recurly/widgets/subscription_card.dart';
-import 'package:recurly/widgets/theme/theme_preview_card.dart';
-import 'package:recurly/widgets/trial/trial_badge.dart';
+import 'package:monthglass/models/budget.dart';
+import 'package:monthglass/models/credit_card.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/models/theme_preferences.dart';
+import 'package:monthglass/providers/auth_providers.dart';
+import 'package:monthglass/providers/credit_card_providers.dart';
+import 'package:monthglass/providers/subscription_providers.dart';
+import 'package:monthglass/providers/today_provider.dart';
+import 'package:monthglass/services/credit_card_service.dart';
+import 'package:monthglass/services/database_service.dart';
+import 'package:monthglass/services/notification_service.dart';
+import 'package:monthglass/services/theme_service.dart';
+import 'package:monthglass/theme/theme_presets.dart';
+import 'package:monthglass/widgets/analytics/renewal_calendar.dart';
+import 'package:monthglass/widgets/budget/budget_progress_bar.dart';
+import 'package:monthglass/widgets/subscription_card.dart';
+import 'package:monthglass/widgets/theme/theme_preview_card.dart';
+import 'package:monthglass/widgets/trial/trial_badge.dart';
+import 'package:table_calendar/table_calendar.dart';
 
 /// Golden tests for the core visual widgets.
 ///
@@ -213,6 +215,63 @@ void main() {
     });
   });
 
+  // The calendar in a page that scrolls, without any bills.
+  final calendarPage = _harness(
+    const SingleChildScrollView(child: RenewalCalendar()),
+    overrides: [
+      homeSortModeProvider.overrideWithValue(HomeSortMode.date),
+      subscriptionProvider.overrideWith(
+        (ref) => _StubSubscriptionNotifier(
+          DatabaseService(),
+          NotificationService(),
+          ref,
+          const [],
+        ),
+      ),
+      datedArchivedProvider.overrideWithValue(const []),
+      creditCardsProvider.overrideWith(
+        (ref) => _StubCreditCardNotifier(CreditCardService(), ref, const []),
+      ),
+    ],
+  );
+
+  testWidgets('swiping up over the calendar scrolls the page', (tester) async {
+    tester.view.physicalSize = const Size(360, 300);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await withClock(Clock.fixed(DateTime(2026, 12, 29)), () async {
+      await tester.pumpWidget(calendarPage);
+      final legend = find.text('Card due');
+      expect(legend.hitTestable(), findsNothing);
+      for (var i = 0; i < 3; i++) {
+        await tester.drag(find.byType(TableCalendar), const Offset(0, -150));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('15'), findsOneWidget);
+      expect(find.text('31').hitTestable(), findsOneWidget);
+      expect(legend.hitTestable(), findsOneWidget);
+      expect(tester.getRect(legend).right, lessThanOrEqualTo(360 - 8));
+    });
+  });
+
+  testWidgets('the calendar shows the month its title says, a month later',
+      (tester) async {
+    var now = DateTime(2026, 11, 30, 23);
+    await withClock(Clock(() => now), () async {
+      await tester.pumpWidget(calendarPage);
+      now = DateTime(2026, 12, 1, 0, 0, 1);
+      ProviderScope.containerOf(tester.element(find.byType(RenewalCalendar)))
+          .read(todayProvider.notifier)
+          .state = DateTime(2026, 12);
+      await tester.pumpAndSettle();
+      expect(find.text('November 2026'), findsOneWidget);
+      // November has 30 days, shown with the first days of December.
+      expect(find.text('31'), findsNothing);
+    });
+  });
+
   group('RenewalCalendar goldens', () {
     testWidgets('heatmap + card due marker + selected card-due tile',
         (tester) async {
@@ -248,6 +307,7 @@ void main() {
               subs,
             ),
           ),
+          datedArchivedProvider.overrideWithValue(const []),
           creditCardsProvider.overrideWith(
             (ref) => _StubCreditCardNotifier(CreditCardService(), ref, cards),
           ),

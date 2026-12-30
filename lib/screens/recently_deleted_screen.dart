@@ -4,16 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/subscription.dart';
-import '../providers/auth_providers.dart';
 import '../providers/category_providers.dart';
 import '../providers/subscription_providers.dart';
-import '../providers/sync_providers.dart';
 import '../services/database_service.dart';
-import '../services/sync_service.dart';
 import '../utils/adaptive.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/category/category_icon.dart';
 import '../widgets/common/app_empty_state.dart';
+import '../widgets/restore_sheet.dart';
 
 class RecentlyDeletedScreen extends ConsumerStatefulWidget {
   const RecentlyDeletedScreen({super.key});
@@ -55,6 +53,9 @@ class _RecentlyDeletedScreenState extends ConsumerState<RecentlyDeletedScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final databaseService = ref.watch(databaseServiceProvider);
+    // One restored on another device leaves the page: a swipe would delete it
+    // for good.
+    ref.listen(subscriptionProvider, (_, __) => _loadDeletedSubscriptions());
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -78,7 +79,7 @@ class _RecentlyDeletedScreenState extends ConsumerState<RecentlyDeletedScreen> {
               margin: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: theme.colorScheme.errorContainer.withValues(alpha: 0.3),
+                color: theme.colorScheme.errorContainer,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: theme.colorScheme.error.withValues(alpha: 0.2),
@@ -151,17 +152,19 @@ class _DeletedCard extends ConsumerWidget {
   final DatabaseService databaseService;
   final void Function(String) onItemRemoved;
 
+  String get _deletesIn {
+    final days = databaseService.getDaysUntilPermanentDeletion(subscription);
+    return 'Deletes in $days ${days == 1 ? 'day' : 'days'}';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final daysRemaining = databaseService.getDaysUntilPermanentDeletion(subscription);
 
     // Capture provider and data before widget can be disposed
     final subscriptionNotifier = ref.read(subscriptionProvider.notifier);
     final subscriptionId = subscription.id;
     final subscriptionName = subscription.name;
-    final isSyncEnabled = ref.read(isSyncEnabledProvider);
-    final currentUser = ref.read(currentFirebaseUserProvider);
 
     return Dismissible(
       key: Key(subscription.id),
@@ -192,17 +195,7 @@ class _DeletedCard extends ConsumerWidget {
 
         if (direction == DismissDirection.endToStart) {
           // Delete permanently
-          await databaseService.deleteSubscription(subscriptionId);
-
-          if (isSyncEnabled && currentUser != null) {
-            unawaited(
-              SyncService().deleteRemoteSubscription(
-                currentUser.uid,
-                subscriptionId,
-              ),
-            );
-          }
-
+          await subscriptionNotifier.deleteSubscription(subscriptionId);
           showAppToast('$subscriptionName deleted permanently');
         } else {
           // Restore — notifier reschedules notifications + re-pushes to remote.
@@ -266,9 +259,9 @@ class _DeletedCard extends ConsumerWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Deletes in $daysRemaining ${daysRemaining == 1 ? 'day' : 'days'}',
+                          _deletesIn,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.error.withValues(alpha: 0.7),
+                            color: theme.colorScheme.error,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -281,7 +274,7 @@ class _DeletedCard extends ConsumerWidget {
                     subscription.formattedPrice,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
                     ),
                   ),
                 ],
@@ -293,116 +286,31 @@ class _DeletedCard extends ConsumerWidget {
     );
   }
 
-  /// Tap-to-open actions sheet — alternative to swipe gestures.
   void _showActionsSheet(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    // Capture all ref-derived values UP FRONT — by the time the user
-    // taps Restore/Delete, the sheet's button onPressed runs, then
-    // loadSubscriptions rebuilds the parent list, and this _DeletedCard
-    // ConsumerWidget is removed from the tree. `ref.read(...)` after
-    // that point throws "Cannot use ref after the widget was disposed".
+    // Read before the sheet opens: once restored or deleted, this card is
+    // gone, and its ref with it.
     final notifier = ref.read(subscriptionProvider.notifier);
-    final isSyncEnabled = ref.read(isSyncEnabledProvider);
-    final user = ref.read(currentFirebaseUserProvider);
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return Container(
-          margin: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(24),
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    subscription.name,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Auto-deletes in ${databaseService.getDaysUntilPermanentDeletion(subscription)} days',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () async {
-                            Navigator.pop(sheetContext);
-                            onItemRemoved(subscription.id);
-                            // Notifier reschedules notifications + re-pushes.
-                            await notifier.restoreFromRecentlyDeleted(subscription.id);
-                            showAppToast('${subscription.name} restored');
-                          },
-                          icon: const Icon(Icons.restore, size: 18),
-                          label: const Text('Restore'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final confirmed = await _showDeleteDialog(sheetContext);
-                            if (!confirmed) return;
-                            if (sheetContext.mounted) Navigator.pop(sheetContext);
-                            onItemRemoved(subscription.id);
-                            await databaseService.deleteSubscription(subscription.id);
-                            if (isSyncEnabled && user != null) {
-                              unawaited(
-                                SyncService().deleteRemoteSubscription(
-                                  user.uid,
-                                  subscription.id,
-                                ),
-                              );
-                            }
-                            showAppToast('${subscription.name} deleted permanently');
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: theme.colorScheme.error,
-                            side: BorderSide(color: theme.colorScheme.error.withValues(alpha: 0.5)),
-                          ),
-                          icon: const Icon(Icons.delete_forever, size: 18),
-                          label: const Text('Delete Forever'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: TextButton(
-                      onPressed: () => Navigator.pop(sheetContext),
-                      child: const Text('Cancel'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
+    showRestoreSheet(
+      context,
+      name: subscription.name,
+      caption: _deletesIn,
+      restoreIcon: Icons.restore,
+      restoreLabel: 'Restore',
+      isStillThere: () =>
+          databaseService.getSubscriptionById(subscription.id)?.deletedAt !=
+          null,
+      onRestore: () async {
+        onItemRemoved(subscription.id);
+        // Also schedules its reminders and uploads it again.
+        await notifier.restoreFromRecentlyDeleted(subscription.id);
+        showAppToast('${subscription.name} restored');
+      },
+      confirmDelete: _showDeleteDialog,
+      onDelete: () async {
+        onItemRemoved(subscription.id);
+        await notifier.deleteSubscription(subscription.id);
+        showAppToast('${subscription.name} deleted permanently');
       },
     );
   }

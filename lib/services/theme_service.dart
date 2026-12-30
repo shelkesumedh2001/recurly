@@ -41,10 +41,11 @@ class ThemeService {
     switch (preferences.themePresetId) {
       case 'system':
         return ThemeMode.system;
-      case 'light':
-        return ThemeMode.light;
       default:
-        return ThemeMode.dark;
+        final preset = ThemePresets.getById(preferences.themePresetId);
+        return preset.brightness == Brightness.light
+            ? ThemeMode.light
+            : ThemeMode.dark;
     }
   }
 
@@ -161,7 +162,7 @@ class ThemeService {
         ),
         elevation: 4,
         backgroundColor: accentColor,
-        foregroundColor: isDark ? preset.backgroundColor : Colors.white,
+        foregroundColor: colorScheme.onPrimary,
       ),
 
       // Bottom sheet theme
@@ -205,7 +206,18 @@ class ThemeService {
             width: 2,
           ),
         ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: colorScheme.error),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: colorScheme.error, width: 2),
+        ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        hintStyle: TextStyle(color: preset.subtextColor),
+        helperMaxLines: 3,
+        errorMaxLines: 3,
       ),
 
       // App bar theme
@@ -325,7 +337,8 @@ class ThemeService {
     return ColorScheme(
       brightness: Brightness.dark,
       primary: accentColor,
-      onPrimary: preset.backgroundColor,
+      // A custom accent can be any color, dark ones included.
+      onPrimary: readableOn(accentColor, preferred: preset.backgroundColor),
       primaryContainer: accentColor.withValues(alpha: 0.2),
       onPrimaryContainer: accentColor,
       secondary: preset.incomeColor,
@@ -339,7 +352,8 @@ class ThemeService {
       error: preset.expenseColor,
       onError: Colors.white,
       errorContainer: preset.expenseColor.withValues(alpha: 0.2),
-      onErrorContainer: preset.expenseColor,
+      // Not the red itself: on its own tint it can hardly be read.
+      onErrorContainer: preset.textColor,
       surface: preset.backgroundColor,
       onSurface: preset.textColor,
       surfaceContainerHighest: preset.cardColor.withValues(alpha: 0.8),
@@ -353,7 +367,8 @@ class ThemeService {
       scrim: Colors.black,
       inverseSurface: preset.textColor,
       onInverseSurface: preset.backgroundColor,
-      inversePrimary: accentColor,
+      // "Undo" on a message.
+      inversePrimary: readableShade(accentColor, preset.textColor),
     );
   }
 
@@ -364,6 +379,7 @@ class ThemeService {
       surface: preset.backgroundColor,
       surfaceContainer: preset.cardColor,
       primary: accentColor,
+      onPrimary: readableOn(accentColor),
       secondary: preset.incomeColor,
       tertiary: preset.warningColor,
       error: preset.expenseColor,

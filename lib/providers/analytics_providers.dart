@@ -7,6 +7,7 @@ import '../models/subscription.dart';
 import '../services/currency_service.dart';
 import '../utils/billing_cycle.dart';
 import '../utils/money.dart';
+import '../utils/price_change.dart';
 import '../utils/spend_history.dart';
 import '../utils/split_copies.dart';
 import 'auth_providers.dart';
@@ -14,6 +15,7 @@ import 'category_providers.dart';
 import 'currency_providers.dart';
 import 'household_providers.dart';
 import 'subscription_providers.dart';
+import 'today_provider.dart';
 
 /// Provider for spending by category (converted to display currency so
 /// mixed-currency subscriptions aggregate correctly).
@@ -94,6 +96,7 @@ final subscriptionCountOverTimeProvider = Provider<List<SubscriptionCountData>>(
 
   return subscriptionsAsync.when(
     data: (subscriptions) {
+      ref.watch(todayProvider);
       final now = clock.now();
       final List<SubscriptionCountData> countData = [];
 
@@ -154,11 +157,10 @@ double? computeTotalPriceChangeImpact({
 }) {
   double totalImpact = 0;
   for (final sub in subs) {
-    final oldPrice = (sub.lastPriceChange!['price'] as num).toDouble();
-    final diff = sub.price - oldPrice;
-    // Build a temporary sub with the diff as price so monthlyEquivalent
-    // applies the right multiplier (including customDays for custom cycles).
-    final monthlyDiff = sub.monthlyEquivalentOf(diff);
+    final change =
+        lastPriceChangeOf(sub, currencyService: currencyService, rates: rates);
+    if (change == null) return null;
+    final monthlyDiff = sub.monthlyEquivalentOf(change.to - change.from);
     final converted = currencyService.convertOrNull(
       amount: monthlyDiff,
       from: sub.currency,
@@ -187,15 +189,6 @@ final totalPriceChangeImpactProvider = Provider<double?>((ref) {
   );
 });
 
-/// Archived subs with a recorded archive date (not in Recently Deleted).
-/// Read, not watched: callers already rebuild when the active list
-/// reloads, which archive and unarchive both trigger.
-List<Subscription> _datedArchived(Ref ref) => ref
-    .read(databaseServiceProvider)
-    .getArchivedSubscriptions()
-    .where((s) => s.archivedAt != null && s.deletedAt == null)
-    .toList();
-
 /// Actual bills per month for the past 12 months (incl. this month), split
 /// by category and converted to the display currency. Includes archived
 /// subs up to the day they were archived (see [computeSpendHistory]).
@@ -206,9 +199,10 @@ final spendHistoryProvider = Provider<List<MonthSpend>>((ref) {
   final currencyService = ref.watch(currencyServiceProvider);
   final shareOf = ref.watch(myShareOfProvider);
 
+  ref.watch(todayProvider);
   return subscriptionsAsync.when(
     data: (subscriptions) => computeSpendHistory(
-      subscriptions: [...subscriptions, ..._datedArchived(ref)],
+      subscriptions: [...subscriptions, ...ref.watch(datedArchivedProvider)],
       now: clock.now(),
       shareOf: shareOf,
       categoryOf: ref.watch(categoryOfProvider),
@@ -262,8 +256,9 @@ final monthlyComparisonProvider = Provider<MonthlyComparison?>((ref) {
     data: (subscriptions) {
       if (subscriptions.isEmpty) return null;
       // Last month still had the subs archived since then.
-      final withArchived = [...subscriptions, ..._datedArchived(ref)];
+      final withArchived = [...subscriptions, ...ref.watch(datedArchivedProvider)];
 
+      ref.watch(todayProvider);
       final now = clock.now();
       final thisMonth = DateTime(now.year, now.month, 1);
       final lastMonth = DateTime(now.year, now.month - 1, 1);
@@ -316,44 +311,34 @@ final upcomingRenewalsProvider = Provider<List<UpcomingRenewal>>((ref) {
 
   return subscriptionsAsync.when(
     data: (subscriptions) {
+      ref.watch(todayProvider);
       final now = clock.now();
       final today = DateTime(now.year, now.month, now.day);
-      final cutoff = today.add(const Duration(days: 30));
+      final cutoff = addCalendarDays(today, 30);
       final List<UpcomingRenewal> renewals = [];
 
       for (final sub in subscriptions) {
         if (sub.isArchived || sub.deletedAt != null) continue;
 
-        // Anchor on nextBillDate so we honor trial periods AND skip
-        // subs added today (their next bill is one cycle out, not today).
-        var billDate = sub.nextBillDate;
-
-        // Collect dates within the 30-day window
-        while (!billDate.isAfter(cutoff)) {
-          final converted = currencyService.convert(
-            // What each bill charges — a trial's bills (from trial end)
-            // are at the post-trial price, not the trial price.
-            amount: sub.chargePerRenewal,
-            from: sub.currency,
-            to: displayCurrency,
-            rates: exchangeRates,
-          );
+        // From nextBillDate, so we honor trial periods AND skip subs added
+        // today (their next bill is one cycle out, not today).
+        for (final billDate in sub.upcomingRenewals(cutoff)) {
           renewals.add(UpcomingRenewal(
             subscription: sub,
             date: billDate,
-            convertedAmount: converted,
+            convertedAmount: currencyService.convert(
+              // What each bill charges — a trial's bills (from trial end)
+              // are at the post-trial price, not the trial price.
+              amount: sub.chargePerRenewal,
+              from: sub.currency,
+              to: displayCurrency,
+              rates: exchangeRates,
+            ),
           ),);
-          billDate = addOneCycle(
-            sub.billingCycle,
-            billDate,
-            customDays: sub.customDays,
-          );
         }
       }
 
-      // Sort by date, cap at 20
-      renewals.sort((a, b) => a.date.compareTo(b.date));
-      return renewals.take(20).toList();
+      return renewals..sort((a, b) => a.date.compareTo(b.date));
     },
     loading: () => [],
     error: (_, __) => [],

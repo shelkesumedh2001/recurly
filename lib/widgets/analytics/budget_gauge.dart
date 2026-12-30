@@ -55,7 +55,7 @@ class _BudgetGaugeState extends ConsumerState<BudgetGauge>
     final usage = ref.watch(budgetUsageProvider);
     if (usage == null) return const SizedBox.shrink();
 
-    final settings = ref.watch(budgetSettingsProvider);
+    final settings = ref.watch(displayBudgetProvider).settings;
     final status = ref.watch(budgetStatusProvider);
     final remaining = ref.watch(remainingBudgetProvider);
     final totalSpend = ref.watch(convertedTotalSpendProvider);
@@ -79,6 +79,7 @@ class _BudgetGaugeState extends ConsumerState<BudgetGauge>
     }
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 28),
         Text(

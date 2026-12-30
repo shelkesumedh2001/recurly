@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_review/in_app_review.dart';
-import 'package:recurly/models/app_preferences.dart';
-import 'package:recurly/utils/review_prompt.dart';
+import 'package:monthglass/models/app_preferences.dart';
+import 'package:monthglass/utils/review_prompt.dart';
 
 /// Pins when Play's review sheet may be asked for.
 ///

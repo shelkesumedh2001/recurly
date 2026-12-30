@@ -1,8 +1,9 @@
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/models/enums.dart';
-import 'package:recurly/models/subscription.dart';
-import 'package:recurly/providers/budget_providers.dart';
+import 'package:monthglass/models/enums.dart';
+import 'package:monthglass/models/subscription.dart';
+import 'package:monthglass/providers/budget_providers.dart';
+import 'package:monthglass/utils/spend_history.dart';
 
 /// Mid-month so the forecast has both past (billed) and future (upcoming)
 /// days to split around. July has 31 days.
@@ -153,7 +154,7 @@ void main() {
           subscriptions: subs,
           today: _today,
           // Identity conversion — currency handling is tested elsewhere.
-          convertedCharge: (s) => s.chargePerRenewal,
+          convertedCharge: (s, _) => s.chargePerRenewal,
         );
 
     test('splits charges into billed-so-far and upcoming around today', () {
@@ -265,7 +266,7 @@ void main() {
           ),
         ],
         today: _today,
-        convertedCharge: (s) => s.chargePerRenewal * 1.1, // pretend EUR→USD
+        convertedCharge: (s, _) => s.chargePerRenewal * 1.1, // pretend EUR→USD
       );
       expect(forecast.upcoming, closeTo(110, 0.001));
     });
@@ -286,7 +287,7 @@ void main() {
         () => BudgetForecast.forMonth(
           subscriptions: s,
           today: clock.now(),
-          convertedCharge: (x) => x.chargePerRenewal,
+          convertedCharge: (x, _) => x.chargePerRenewal,
         ),
       );
       expect(early.upcomingCount, 1);
@@ -296,11 +297,37 @@ void main() {
         () => BudgetForecast.forMonth(
           subscriptions: s,
           today: clock.now(),
-          convertedCharge: (x) => x.chargePerRenewal,
+          convertedCharge: (x, _) => x.chargePerRenewal,
         ),
       );
       expect(late.upcomingCount, 0);
       expect(late.billedSoFar, 100);
     });
+  });
+
+  test('a bill keeps the price it had on its day', () {
+    final s = sub(id: 's', price: 20, firstBillDate: DateTime(2026, 7, 5))
+        .copyWith(
+      priceHistory: [
+        {
+          'price': 10,
+          'currency': 'USD',
+          'date': DateTime(2026, 7, 10).toIso8601String(),
+        },
+      ],
+    );
+    final archived = sub(
+      id: 'gone',
+      price: 7,
+      firstBillDate: DateTime(2026, 6, 3),
+      isArchived: true,
+    ).copyWith(archivedAt: DateTime(2026, 7, 12));
+    final forecast = BudgetForecast.forMonth(
+      subscriptions: [s, archived],
+      today: _today,
+      convertedCharge: (s, date) => priceOn(s, date).price,
+    );
+    // 10 before the price change, plus 7 before it was archived.
+    expect(forecast.billedSoFar, 17);
   });
 }

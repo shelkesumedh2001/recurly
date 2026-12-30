@@ -3,6 +3,8 @@ import 'package:uuid/uuid.dart';
 
 import '../models/credit_card.dart';
 import '../utils/constants.dart';
+import '../utils/subscription_merge.dart';
+import '../utils/sync_time.dart';
 import 'database_service.dart';
 
 /// Service for managing tracked credit cards (local-only, not synced)
@@ -49,6 +51,10 @@ class CreditCardService {
     return card;
   }
 
+  Future<void> deleteAll() async {
+    await _cardsBox?.clear();
+  }
+
   Future<void> updateCard(CreditCardInfo card) async {
     await _cardsBox?.put(card.id, card);
   }
@@ -58,13 +64,15 @@ class CreditCardService {
   Future<void> deleteCard(String id) async {
     await _cardsBox?.delete(id);
 
-    final db = DatabaseService();
-    for (final sub in db.getAllSubscriptions()) {
-      if (sub.cardId == id) {
-        await db.updateSubscription(
-          sub.copyWith(clearCardId: true, updatedAt: DateTime.now()),
-        );
-      }
-    }
+    await DatabaseService().updateWhere(
+      (sub) => sub.cardId != id
+          ? null
+          // Not a change of the sub itself: a newer one made on another device
+          // has to win.
+          : sub.copyWith(
+              clearCardId: true,
+              updatedAt: justAfter(versionTime(sub)),
+            ),
+    );
   }
 }

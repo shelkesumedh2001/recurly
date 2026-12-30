@@ -1,7 +1,7 @@
-name: recurly
+name: monthglass
 description: A beautiful subscription tracking app with Material You design
 publish_to: 'none'
-version: 1.0.8+13
+version: 1.1.0+14
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -85,3 +85,4 @@ flutter:
   # Assets
   assets:
     - assets/images/logos/
+    - assets/images/app_icons/

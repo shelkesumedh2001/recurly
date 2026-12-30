@@ -1,3 +1,6 @@
+import '../utils/money.dart';
+import 'exchange_rate.dart';
+
 /// Split proposal model for subscription splitting
 class SplitProposal {
   SplitProposal({
@@ -47,20 +50,19 @@ class SplitProposal {
   double get partnerShareAmount => totalPrice * (partnerSharePercent / 100);
   double get ownerShareAmount => totalPrice * (1 - partnerSharePercent / 100);
 
-  String get currencySymbol {
-    switch (currency) {
-      case 'USD':
-        return '\$';
-      case 'EUR':
-        return '€';
-      case 'GBP':
-        return '£';
-      case 'INR':
-        return '₹';
-      default:
-        return '\$';
-    }
-  }
+  /// Whether accepting [other] costs the member the same as this one.
+  bool sameTermsAs(SplitProposal other) =>
+      currency == other.currency &&
+      afterTrial == other.afterTrial &&
+      (totalPrice - other.totalPrice).abs() < 0.005 &&
+      (partnerSharePercent - other.partnerSharePercent).abs() < 1e-9;
+
+  /// [amount] in this proposal's currency.
+  String formatAmount(double amount) => formatMoney(
+        amount,
+        CurrencyInfo.getSymbol(currency),
+        currencyCode: currency,
+      );
 
   Map<String, dynamic> toJson() {
     return {

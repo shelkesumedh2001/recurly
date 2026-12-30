@@ -6,9 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/split_proposal.dart';
 import '../providers/auth_providers.dart';
 import '../providers/household_providers.dart';
+import '../providers/split_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../services/split_service.dart';
-import '../utils/money.dart';
+import '../utils/error_text.dart';
 
 class SplitProposalCard extends ConsumerStatefulWidget {
   const SplitProposalCard({
@@ -76,14 +77,14 @@ class _SplitProposalCardState extends ConsumerState<SplitProposalCard> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Total: ${formatMoney(p.totalPrice, p.currencySymbol)}'
+                'Total: ${p.formatAmount(p.totalPrice)}'
                 '${p.afterTrial ? ' after trial' : ''}',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
                 ),
               ),
               Text(
-                'Your share: ${formatMoney(p.partnerShareAmount, p.currencySymbol)} (${p.partnerSharePercent.round()}%)',
+                'Your share: ${p.formatAmount(p.partnerShareAmount)} (${p.partnerSharePercent.round()}%)',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                   color: theme.colorScheme.primary,
@@ -131,55 +132,46 @@ class _SplitProposalCardState extends ConsumerState<SplitProposalCard> {
     );
   }
 
-  Future<void> _accept() async {
-    final user = ref.read(currentFirebaseUserProvider);
-    if (user == null) return;
-
-    setState(() => _isLoading = true);
-    try {
-      await SplitService().acceptSplit(
-        partnerUid: user.uid,
-        proposal: widget.proposal,
-      );
+  Future<void> _accept() {
+    final proposal = widget.proposal;
+    final subscriptions = ref.read(subscriptionProvider.notifier);
+    return _answer((splits, uid) async {
+      await splits.acceptSplit(partnerUid: uid, proposal: proposal);
       // Reload subscriptions so reference sub appears immediately
-      unawaited(ref.read(subscriptionProvider.notifier).loadSubscriptions());
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Split accepted for ${widget.proposal.subscriptionName}'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
+      unawaited(subscriptions.loadSubscriptions());
+      return 'Split accepted for ${proposal.subscriptionName}';
+    });
   }
 
-  Future<void> _reject() async {
+  Future<void> _reject() {
+    final proposal = widget.proposal;
+    return _answer((splits, uid) async {
+      await splits.rejectSplit(partnerUid: uid, proposal: proposal);
+      return null;
+    });
+  }
+
+  /// Runs [answer], which returns what to tell the user when it worked. By
+  /// then this card can be gone, as an answered request leaves the list.
+  Future<void> _answer(
+    Future<String?> Function(SplitService splits, String uid) answer,
+  ) async {
     final user = ref.read(currentFirebaseUserProvider);
     if (user == null) return;
+    final splits = ref.read(splitServiceProvider);
+    final messenger = ScaffoldMessenger.of(context);
 
     setState(() => _isLoading = true);
+    String? message;
     try {
-      await SplitService().rejectSplit(
-        partnerUid: user.uid,
-        proposal: widget.proposal,
-      );
+      message = await answer(splits, user.uid);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      message = errorText(e);
     }
+    if (mounted) setState(() => _isLoading = false);
+    if (message == null || !messenger.mounted) return;
+    messenger.showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
   }
 }

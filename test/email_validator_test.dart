@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:recurly/utils/email_validator.dart';
+import 'package:monthglass/utils/email_validator.dart';
 
 void main() {
   group('isValidEmail', () {

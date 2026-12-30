@@ -2,14 +2,14 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
-import 'package:recurly/utils/schema.dart';
+import 'package:monthglass/utils/schema.dart';
 
 void main() {
   late Directory tempDir;
   late Box<dynamic> settingsBox;
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('recurly_schema_test_');
+    tempDir = await Directory.systemTemp.createTemp('monthglass_schema_test_');
     Hive.init(tempDir.path);
     settingsBox = await Hive.openBox<dynamic>('schema_test_settings');
   });

@@ -21,9 +21,13 @@ import '../providers/preferences_providers.dart';
 import '../providers/subscription_providers.dart';
 import '../providers/template_providers.dart';
 import '../theme/app_tokens.dart';
+import '../utils/adaptive.dart';
+import '../utils/amount_input.dart';
 import '../utils/billing_cycle.dart';
 import '../utils/card_dates.dart';
 import '../utils/constants.dart';
+import '../utils/form_check.dart';
+import '../utils/money.dart';
 import '../utils/payment_methods.dart';
 import 'app_toast.dart';
 import 'category/category_icon.dart';
@@ -77,6 +81,10 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   /// lighting up after tapping 31 reads as a broken tap. Null when the
   /// date came from the picker or edit-mode seeding.
   int? _pickedChipDay;
+
+  /// [_pickedChipDay] as edit mode was opened: the day the stored anchor
+  /// bills on.
+  int? _initialChipDay;
   String? _selectedCurrency;
   bool _isLoading = false;
   bool _showTemplates = true;
@@ -103,24 +111,47 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   bool get _isEditMode => widget.subscription != null;
 
   /// Whether the household can see this sub (only shown in a household).
-  /// New subs follow the "what the household sees" choice.
-  late bool _householdVisible =
-      ref.read(preferencesProvider).householdShareAll;
+  /// Null until the user touches the switch.
+  bool? _shareChoice;
 
-  bool get _isSplit =>
-      (widget.subscription?.splitWith?.isNotEmpty ?? false) ||
-      (widget.subscription?.ownerUid != null &&
-          widget.subscription?.ownerUid !=
-              ref.read(currentFirebaseUserProvider)?.uid);
+  /// What the switch says for a new sub the user doesn't touch it for: the
+  /// "what the household sees" choice. If another device changes that while the
+  /// form is open, it can become private but not visible.
+  late bool _visibleByDefault;
+
+  bool get _householdVisible =>
+      _shareChoice ??
+      _saved?.sharedWithAll ??
+      _visibleByDefault;
+
+  /// The edited sub as it is now. Who sees it may have been changed on another
+  /// device while the form is open, and saving keeps that.
+  Subscription? get _saved {
+    final edited = widget.subscription;
+    return edited == null
+        ? null
+        : ref.read(databaseServiceProvider).getSubscriptionById(edited.id) ??
+            edited;
+  }
+
+  bool get _isSplit {
+    final sub = _saved;
+    if (sub?.splitWith?.isNotEmpty ?? false) return true;
+    final owner = sub?.ownerUid;
+    final me = ref.read(localDataUidProvider);
+    return owner != null && me != null && owner != me;
+  }
 
   @override
   void initState() {
     super.initState();
+    _visibleByDefault =
+        ref.read(subscriptionProvider.notifier).sharesNewSubs;
     // Populate form if editing
     if (_isEditMode) {
       final sub = widget.subscription!;
       _nameController.text = sub.name;
-      _priceController.text = sub.price.toString();
+      _priceController.text = editableAmount(sub.price);
       _selectedBillingCycle = sub.billingCycle;
       _selectedCategory = ref.read(categoryOfProvider)(sub);
       _initialCategory = _selectedCategory;
@@ -128,6 +159,10 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
       // stored anchor — rather than the anchor itself.
       _initialNextBillDate = sub.nextBillDate;
       _nextBillDate = _initialNextBillDate;
+      if (sub.billingCycle == BillingCycle.monthly) {
+        _initialChipDay = sub.billingDay;
+        _pickedChipDay = _initialChipDay;
+      }
       _selectedCurrency = sub.currency;
       _logoUrl = sub.logoUrl;
       _templateColor = sub.color;
@@ -136,13 +171,13 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
         method: sub.cardId == null ? sub.paymentMethod : null,
       );
       _notesController.text = sub.notes ?? '';
-      _householdVisible = sub.householdVisible;
       _showTemplates = false; // Don't show templates when editing
       // Trial fields
       _isFreeTrial = sub.isFreeTrial;
       _trialEndDate = sub.trialEndDate;
+      _showTrialLengthInDays();
       if (sub.priceAfterTrial != null) {
-        _priceAfterTrialController.text = sub.priceAfterTrial.toString();
+        _priceAfterTrialController.text = editableAmount(sub.priceAfterTrial!);
       }
       if (sub.customDays != null) {
         _customDaysController.text = sub.customDays.toString();
@@ -174,10 +209,19 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
         end = DateTime(today.year, today.month, today.day + _trialDurationValue);
         break;
       case _TrialDurationUnit.months:
-        end = DateTime(today.year, today.month + _trialDurationValue, today.day);
+        // A short month ends the trial on its last day, not in the next one.
+        end = occurrenceInMonth(
+          today.year,
+          today.month + _trialDurationValue,
+          today.day,
+        );
         break;
       case _TrialDurationUnit.years:
-        end = DateTime(today.year + _trialDurationValue, today.month, today.day);
+        end = occurrenceInMonth(
+          today.year + _trialDurationValue,
+          today.month,
+          today.day,
+        );
         break;
     }
     setState(() {
@@ -185,8 +229,25 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
     });
   }
 
+  /// Make the trial length fields say what [_trialEndDate] says, after it was
+  /// set by other means than those fields.
+  void _showTrialLengthInDays() {
+    final end = _trialEndDate;
+    if (end == null) return;
+    final days = calendarDaysBetween(_today, end);
+    if (days <= 0) return;
+    _trialDurationValue = days;
+    _trialDurationUnit = _TrialDurationUnit.days;
+    _trialDurationController.text = '$days';
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(preferencesProvider.select((p) => p.householdShareAll),
+        (_, shareAll) {
+      if (!shareAll) setState(() => _visibleByDefault = false);
+    });
+    if (_isEditMode) ref.watch(subscriptionProvider);
     final theme = Theme.of(context);
     final mediaQuery = MediaQuery.of(context);
 
@@ -313,9 +374,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                           prefixText: '${CurrencyInfo.getSymbol(_selectedCurrency!)} ',
                         ),
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
-                        ],
+                        inputFormatters: const [AmountInputFormatter()],
                         validator: (value) {
                           // During a free trial, the trial price can be 0 / blank
                           // since the recurring amount lives in priceAfterTrial.
@@ -416,6 +475,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                 // Category
                 DropdownButtonFormField<UnifiedCategory>(
                   initialValue: _selectedCategory,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Category',
                     prefixIcon: Icon(Icons.category_outlined),
@@ -428,7 +488,12 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                         children: [
                           CategoryIcon(category, size: 16),
                           const SizedBox(width: 8),
-                          Text(category.name),
+                          Flexible(
+                            child: Text(
+                              category.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ],
                       ),
                     );
@@ -494,7 +559,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                     value: _isSplit || _householdVisible,
                     onChanged: _isSplit
                         ? null
-                        : (v) => setState(() => _householdVisible = v),
+                        : (v) => setState(() => _shareChoice = v),
                   ),
                   const SizedBox(height: AppConstants.spacing16),
                 ],
@@ -685,7 +750,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           ),
         ),
         SizedBox(
-          height: 38,
+          height: 48,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: 31,
@@ -717,9 +782,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   /// "in 6 days" / "tomorrow" — turns an abstract date into the thing the
   /// user is checking for.
   String _relativeBillDescription(DateTime date) {
-    final days = DateTime(date.year, date.month, date.day)
-        .difference(_today)
-        .inDays;
+    final days = calendarDaysBetween(_today, date);
     if (days <= 1) return 'Bills tomorrow';
     return 'Bills in $days days';
   }
@@ -744,13 +807,23 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
   /// cycle`. Past that, the anchor is itself still in the future and gets
   /// returned as-is, landing a cycle early. Below tomorrow, the walk
   /// overshoots past today. Both bounds are pinned in billing_cycle_test.
-  DateTime get _earliestBillDate => _today.add(const Duration(days: 1));
+  DateTime get _earliestBillDate => addCalendarDays(_today, 1);
 
-  DateTime get _latestBillDate => addOneCycle(
-        _selectedBillingCycle,
-        _today,
-        customDays: _currentCustomDays,
-      );
+  DateTime get _latestBillDate {
+    final latest = addOneCycle(
+      _selectedBillingCycle,
+      _today,
+      customDays: _currentCustomDays,
+    );
+    // On the last day of a short month, the next bill can fall on any later
+    // day of the target month: Apr 30 to May 31 is still one cycle.
+    final byMonth = _selectedBillingCycle == BillingCycle.monthly ||
+        _selectedBillingCycle == BillingCycle.yearly;
+    if (byMonth && _today.day == daysInMonth(_today.year, _today.month)) {
+      return DateTime(latest.year, latest.month + 1, 0);
+    }
+    return latest;
+  }
 
   bool _isSelectableBillDate(DateTime date) {
     final day = DateTime(date.year, date.month, date.day);
@@ -771,6 +844,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
     if (existing == null || _isFreeTrial || existing.isFreeTrial) return false;
     return _nextBillDate != null &&
         _nextBillDate == _initialNextBillDate &&
+        _pickedChipDay == _initialChipDay &&
         _selectedBillingCycle == existing.billingCycle &&
         _currentCustomDays == existing.customDays;
   }
@@ -786,9 +860,14 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
     }
   }
 
+  /// Before a dialog: it would come back with the focus once that closes, and
+  /// cover the rest of the form.
+  void _closeKeyboard() => FocusManager.instance.primaryFocus?.unfocus();
+
   /// Show date picker
   Future<void> _selectDate(BuildContext context) async {
     final current = _nextBillDate;
+    _closeKeyboard();
     final picked = await showDatePicker(
       context: context,
       initialDate: current != null && _isSelectableBillDate(current)
@@ -801,18 +880,21 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
     if (picked != null) {
       setState(() {
+        // Picker choice supersedes any chip tap. Confirming the date that was
+        // already there changes nothing, and going back to the first one
+        // restores its billing day.
+        if (picked != _nextBillDate) {
+          _pickedChipDay =
+              picked == _initialNextBillDate ? _initialChipDay : null;
+        }
         _nextBillDate = picked;
-        // Picker choice supersedes any chip tap.
-        _pickedChipDay = null;
       });
     }
   }
 
   /// Save subscription (create or update)
   Future<void> _saveSubscription() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+    if (!checkForm(_formKey)) return;
 
     // Only once the form is known good — a buzz on a rejected tap reads as
     // confirmation of something that didn't happen. Not awaited: the save
@@ -859,6 +941,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           _selectedBillingCycle,
           _nextBillDate!,
           customDays: customDays,
+          billingDay: _pickedChipDay,
         );
       }
 
@@ -871,11 +954,29 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
         // Detect price change and record history
         List<Map<String, dynamic>>? updatedPriceHistory = existing.priceHistory;
-        if (existing.price != newPrice) {
+        // From the day a trial ends it bills at its recurring price, also
+        // while the user hasn't confirmed it yet.
+        final trialEnd = existing.trialEndDate;
+        final ended = existing.isFreeTrial &&
+            trialEnd != null &&
+            calendarDaysBetween(trialEnd, _today) >= 0;
+        final oldCharge = ended ? existing.chargePerRenewal : existing.price;
+        final newCharge =
+            ended && _isFreeTrial ? priceAfterTrial ?? newPrice : newPrice;
+        if (oldCharge != newCharge ||
+            existing.currency != _selectedCurrency &&
+                (ended || !existing.isFreeTrial)) {
           updatedPriceHistory = [
             ...?existing.priceHistory,
             {
-              'price': existing.price,
+              'price': oldCharge,
+              // Not the new price itself: a member's copy has these entries
+              // scaled to their share, and versions before 1.1.0 only know
+              // to do that with the old one.
+              if (oldCharge > 0)
+                'factor': newCharge / oldCharge
+              else
+                'newPrice': newCharge,
               'currency': existing.currency,
               'date': clock.now().toIso8601String(),
             },
@@ -905,7 +1006,6 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           clearPaymentMethod: _paidWith.method == null,
           notes: notes,
           clearNotes: notes == null,
-          householdVisible: _isSplit || _householdVisible,
           customCategoryId:
               _selectedCategory.isCustom ? _selectedCategory.id : null,
           // An unchanged pick keeps a custom id this device can't resolve
@@ -914,6 +1014,9 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
               _selectedCategory != _initialCategory,
         );
       } else {
+        final sharing = ref
+            .read(subscriptionProvider.notifier)
+            .sharingOfNew(chosen: _shareChoice, shown: _visibleByDefault);
         subscription = Subscription(
           id: const Uuid().v4(),
           name: _nameController.text.trim(),
@@ -934,12 +1037,19 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           notes: notes,
           customCategoryId:
               _selectedCategory.isCustom ? _selectedCategory.id : null,
-          householdVisible: _householdVisible,
+          sharedWithAll: sharing.withAll,
+          sharingChosenAt: sharing.at,
         );
       }
 
       if (_isEditMode) {
-        await ref.read(subscriptionProvider.notifier).updateSubscription(subscription);
+        await ref
+            .read(subscriptionProvider.notifier)
+            .updateSubscription(
+              subscription,
+              sharedWithAll: _shareChoice,
+              before: widget.subscription,
+            );
       } else {
         await ref.read(subscriptionProvider.notifier).addSubscription(subscription);
       }
@@ -1030,7 +1140,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                     _isFreeTrial = value;
                     if (value && _trialEndDate == null) {
                       // Default to 7 days from now
-                      _trialEndDate = clock.now().add(const Duration(days: 7));
+                      _trialEndDate = addCalendarDays(_today, 7);
                     }
                     // Switching a trial OFF un-hides the next-bill field,
                     // which for an edited trial was seeded from the trial
@@ -1065,6 +1175,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                     keyboardType: TextInputType.number,
                     inputFormatters: [
                       FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(3),
                     ],
                     onChanged: (value) {
                       final parsed = int.tryParse(value);
@@ -1079,6 +1190,8 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                 Expanded(
                   flex: 3,
                   child: DropdownButtonFormField<_TrialDurationUnit>(
+                    // Picking a date by hand switches the unit to days.
+                    key: ValueKey(_trialDurationUnit),
                     initialValue: _trialDurationUnit,
                     decoration: const InputDecoration(
                       labelText: 'Unit',
@@ -1145,9 +1258,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                 helperText: 'The price you\'ll pay after the trial ends',
               ),
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'^\d+\.?\d{0,2}')),
-              ],
+              inputFormatters: const [AmountInputFormatter()],
               validator: (value) {
                 if (!_isFreeTrial) return null;
                 if (value == null || value.trim().isEmpty) {
@@ -1174,18 +1285,25 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
 
   /// Select trial end date
   Future<void> _selectTrialEndDate(BuildContext context) async {
-    final now = clock.now();
+    // The current end can lie in the past (editing an ended trial) or years
+    // out (typed as a length); the picker needs it inside its range.
+    final last = DateTime(_today.year + 5, _today.month, _today.day);
+    var initial = _trialEndDate ?? addCalendarDays(_today, 7);
+    if (initial.isBefore(_today)) initial = _today;
+    if (initial.isAfter(last)) initial = last;
+    _closeKeyboard();
     final picked = await showDatePicker(
       context: context,
-      initialDate: _trialEndDate ?? now.add(const Duration(days: 7)),
-      firstDate: now,
-      lastDate: now.add(const Duration(days: 365)),
+      initialDate: initial,
+      firstDate: _today,
+      lastDate: last,
       helpText: 'When does the trial end?',
     );
 
     if (picked != null) {
       setState(() {
         _trialEndDate = picked;
+        _showTrialLengthInDays();
       });
     }
   }
@@ -1220,7 +1338,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
                 ),
               ),
               SizedBox(
-                height: 80,
+                height: 62 + 18 * textScaleOf(context),
                 child: ListView.builder(
                   scrollDirection: Axis.horizontal,
                   itemCount: entry.value.length,
@@ -1279,7 +1397,7 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
         onTap: () => _applyTemplate(template),
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          width: 70,
+          width: 30 + 40 * textScaleOf(context),
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
@@ -1349,12 +1467,17 @@ class _AddSubscriptionSheetState extends ConsumerState<AddSubscriptionSheet> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              child: Text(
-                currencyInfo != null
-                    ? '${currencyInfo.flag} ${currencyInfo.code}'
-                    : _selectedCurrency!,
-                style: theme.textTheme.bodyLarge,
-                overflow: TextOverflow.ellipsis,
+              // Narrow phones have hardly any space here; a code cut to "U…"
+              // says nothing, a slightly smaller one does.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  currencyInfo != null
+                      ? '${currencyInfo.flag} ${currencyInfo.code}'
+                      : _selectedCurrency!,
+                  style: theme.textTheme.bodyLarge,
+                ),
               ),
             ),
             Icon(
@@ -1474,7 +1597,7 @@ class _DayChip extends StatelessWidget {
         child: AnimatedContainer(
           duration: AppMotion.of(context, AppMotion.fast),
           curve: AppMotion.curve,
-          width: 38,
+          width: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: isSelected
