@@ -6,7 +6,7 @@ An offline subscription tracker for Android, with bill and free trial reminders.
 
 **[Get it on Google Play](https://play.google.com/store/apps/details?id=com.sumedh.recurly)** · [Privacy policy](https://www.sum3dh.me/monthglass/privacy/) · [Case study](https://www.sum3dh.me/work/monthglass/)
 
-[![CI](https://github.com/shelkesumedh2001/recurly/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shelkesumedh2001/recurly/actions/workflows/ci.yml)
+[![CI](https://github.com/shelkesumedh2001/monthglass/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shelkesumedh2001/monthglass/actions/workflows/ci.yml)
 ![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-blue)
 ![License GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
 
