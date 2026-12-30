@@ -1,149 +1,103 @@
+![Monthglass: see what's left to pay this month](docs/banner.png)
+
 # Monthglass
 
-> Subscription tracker with Material You design for Android.
+An offline subscription tracker for Android, with bill and free trial reminders. No ads, no in-app purchases, no bank login, and you don't need an account.
 
-![Platform](https://img.shields.io/badge/platform-Android-green)
-![Flutter](https://img.shields.io/badge/Flutter-3.41-blue)
-![License](https://img.shields.io/badge/license-GPL--3.0-blue)
-![Version](https://img.shields.io/badge/version-1.0.0%2B5-orange)
-![Status](https://img.shields.io/badge/status-live%20on%20Play%20Store-brightgreen)
+**[Get it on Google Play](https://play.google.com/store/apps/details?id=com.sumedh.recurly)** · [Privacy policy](https://www.sum3dh.me/monthglass/privacy/) · [Case study](https://www.sum3dh.me/work/monthglass/)
 
-**[Get it on Google Play](https://play.google.com/store/apps/details?id=com.sumedh.recurly)**
+[![CI](https://github.com/shelkesumedh2001/recurly/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shelkesumedh2001/recurly/actions/workflows/ci.yml)
+![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-blue)
+![License GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)
 
-Track every subscription you pay for — renewals, costs, budgets, and shared expenses — all in one place, with or without an account.
+> Monthglass was called Recurly until version 1.1.0. The package name is still `com.sumedh.recurly`, so existing installs update as usual.
 
----
-
-## Screenshots
-
-| Home | Add Subscription | Details |
-|------|-----------------|---------|
-| ![Home](assets/images/screenshot_1_home.jpg) | ![Add](assets/images/screenshot_2_add_subscription.jpg) | ![Details](assets/images/screenshot_3_details_sheet.jpg) |
-
-| Calendar | Analytics | Themes |
-|----------|-----------|--------|
-| ![Calendar](assets/images/screenshot_4_calendar.jpg) | ![Analytics](assets/images/screenshot_5_analytics_overview.jpg) | ![Themes](assets/images/screenshot_7_themes.jpg) |
-
----
+| Home | Spending | Calendar | Split | Widget |
+|---|---|---|---|---|
+| <img src="docs/screenshots/home.webp" alt="Home screen with upcoming renewals" width="150"> | <img src="docs/screenshots/spending.webp" alt="Spending by category" width="150"> | <img src="docs/screenshots/calendar.webp" alt="Renewal calendar" width="150"> | <img src="docs/screenshots/split.webp" alt="Splitting a subscription" width="150"> | <img src="docs/screenshots/widget.webp" alt="Home screen widget" width="150"> |
 
 ## Features
 
-### Core
-- Add and track subscriptions with automatic renewal dates
-- Subscription logos, custom categories, and icon picker
-- Archive subscriptions and restore recently deleted (30-day window)
-- Calendar view of all upcoming renewals
+**Subscriptions**
+- Weekly, monthly, yearly and custom billing cycles
+- Free trials with an end date and the price that follows
+- Notes, a payment method and a category for each subscription
+- Archive, and a 30-day window to restore deleted subscriptions
 
-### Credit cards
-- Track statement cutoff and payment due days per card
-- Assign subscriptions to cards and see what lands on each statement
-- Payment-due reminders alongside renewal reminders
+**Reminders and widgets**
+- Renewal reminders 7, 3 or 1 day before, or on the day, at a time you choose
+- Separate free trial reminders
+- Three home screen widgets: what's left to pay this month, your next bills, and the whole month
 
-### Spending & Analytics
-- Monthly and yearly spend totals on the dashboard
-- Analytics screen — spending trends, category breakdown, renewal forecast
-- Price history tracking — see how a subscription's cost has changed over time
-- Cancel simulator — see how much you'd save cancelling any subscription
-- Budget gauge — set a monthly limit and track against it
+**Spending**
+- Totals by month, year and category
+- A monthly budget
+- Price history, and a simulator that shows what you'd save by cancelling
+- A calendar of past and coming renewals
+- 20 currencies, converted into yours
+- Statement and payment due dates for credit cards
 
-### Multi-currency
-- Live exchange rates fetched automatically
-- Per-subscription currency, displayed in your preferred currency
-- Auto-detects primary currency from your subscriptions
+**Sharing and sync (optional, with an account)**
+- Sync between your devices
+- A household of up to 6 people
+- Split a subscription equally or by percentage
 
-### Household & Splitting
-- Link with a partner and see each other's subscriptions
-- Split any subscription with a configurable share percentage
-- Household total that avoids double-counting shared costs
+**Your data**
+- Works offline and stores your subscriptions on your phone
+- Backup and restore, plus CSV and PDF export
+- 9 themes, or one that follows your phone, and two app icons
 
-### Notifications & Widgets
-- Renewal reminders 1, 3, and 7 days before billing
-- Configurable notification time
-- Home screen widget showing monthly spend and upcoming renewals
+The Android app uses Google Analytics for Firebase to count installs. The [privacy policy](https://www.sum3dh.me/monthglass/privacy/) has the details.
 
-### Free Trial Tracking
-- Mark subscriptions as free trials with an end date
-- Countdown badge on card and details sheet
-- Price-after-trial displayed so you know what's coming
+## Built with
 
-### Theming
-- 8 theme presets — warm dark, AMOLED, ocean, forest, and more
-- Custom accent color; every preset themes charts and urgency colors
-- Design tokens keep spacing, radii, and semantic colors consistent
-
-### Sync & Privacy
-- Offline-first — all features work without an account
-- Offline writes queue up and replay when connectivity returns
-- Optional Google Sign-In with Firestore cloud sync
-- Data stays on-device by default; sync is opt-in
-
----
-
-## Tech Stack
-
-| Layer | Technology |
+| | |
 |---|---|
-| UI | Flutter 3.41 · Material 3 · preset-driven design tokens |
+| App | Flutter 3.41.2, Dart 3.11, Material 3 |
 | State | Riverpod |
-| Local DB | Hive (offline-first) |
-| Cloud | Firebase Auth · Firestore |
-| Notifications | flutter_local_notifications |
+| Local storage | Hive |
+| Accounts and sync | Firebase Auth, Cloud Firestore |
+| Charts | fl_chart |
+| Exchange rates | [Frankfurter](https://frankfurter.dev) |
 
----
+Hive is the source of truth. Firestore mirrors it only when someone signs in, and changes made offline are sent later.
 
-## Getting Started
+## Run it yourself
 
-### Prerequisites
-- Flutter 3.41+
-- Android device or emulator (Android 8.0+)
-- For cloud sync: a Firebase project with `google-services.json`
-
-### Run locally
+You need Flutter 3.41.2 and your own Firebase project, because `google-services.json` isn't in this repository. [SETUP_GUIDE.md](SETUP_GUIDE.md) explains how to set it up.
 
 ```bash
-# Install dependencies
 flutter pub get
-
-# Generate Hive adapters
 dart run build_runner build --delete-conflicting-outputs
-
-# Run
 flutter run
 ```
 
-### Build release AAB
+Run the checks:
 
 ```bash
-flutter build appbundle --release --no-tree-shake-icons
+flutter analyze
+flutter test
 ```
 
----
-
-## Project Structure
+## Project structure
 
 ```
 lib/
-├── models/          # Hive data models
-├── providers/       # Riverpod state providers
-├── screens/         # Full-page screens
-├── widgets/         # Reusable UI components
-│   ├── common/      # Shared kit: sheets, tiles, empty states, dialogs
-│   └── analytics/   # Analytics chart widgets
-├── services/        # Business logic (sync, notifications, export…)
-├── theme/           # Theme presets + AppTokens design tokens
-└── main.dart
+├── models/      Hive data models
+├── providers/   Riverpod state
+├── screens/     Full-page screens
+├── services/    Storage, sync, reminders, currencies, export
+├── theme/       Theme presets and design tokens
+├── utils/       Billing dates, changelog and helpers
+└── widgets/     Shared components and charts
 ```
-
----
 
 ## Contributing
 
-Pull requests are welcome. For significant changes, open an issue first to discuss what you'd like to change.
-
----
+Bug reports and pull requests are welcome. For a larger change, please open an issue first.
 
 ## License
 
-[GPL-3.0](LICENSE) — free to use, study, modify, and share, commercially included; anything built from it must stay open source under the same license.
+[GPL-3.0](LICENSE). You can use, study, change and share the code. If you distribute a changed version, it has to stay under the same license.
 
 Copyright (c) 2026 Sumedh Shelke
